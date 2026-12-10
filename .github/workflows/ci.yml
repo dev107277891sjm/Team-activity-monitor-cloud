@@ -32,6 +32,8 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q server/app server/scripts client/activity_client
 
+      - name: Install minimal desktop runtime dependencies
+        run: pip install mss pillow httpx cryptography
       - name: Run desktop queue tests
         working-directory: client
         env:
