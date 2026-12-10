@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import threading
@@ -22,14 +23,47 @@ def spool_bytes() -> int:
     return sum(p.stat().st_size for p in (data_root() / "spool").glob("*.enc"))
 
 
+def _insert_manifest_record(record: dict) -> None:
+    with connect() as db:
+        db.execute(
+            """INSERT OR IGNORE INTO screenshot_queue
+            (id,captured_at,original_path,thumbnail_path,sha256,thumbnail_sha256,
+             file_size,thumbnail_size,width,height,monitor_layout,content_type,
+             thumbnail_content_type,status,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)""",
+            (record["id"], record["captured_at"], record["original_path"],
+             record["thumbnail_path"], record["sha256"], record["thumbnail_sha256"],
+             record["file_size"], record["thumbnail_size"], record["width"],
+             record["height"], record["monitor_layout"], record["content_type"],
+             record["thumbnail_content_type"], record["captured_at"]),
+        )
+        db.commit()
+
+
 def cleanup_orphan_spool() -> None:
+    spool = data_root() / "spool"
+    for manifest_path in spool.glob("*.manifest.json"):
+        try:
+            record = json.loads(manifest_path.read_text(encoding="utf-8"))
+            original = Path(record["original_path"])
+            thumbnail = Path(record["thumbnail_path"])
+            if original.exists() and thumbnail.exists():
+                _insert_manifest_record(record)
+            else:
+                original.unlink(missing_ok=True)
+                thumbnail.unlink(missing_ok=True)
+            manifest_path.unlink(missing_ok=True)
+        except Exception:
+            log.exception("Could not recover screenshot manifest %s", manifest_path.name)
     with connect() as db:
         rows = db.execute("SELECT original_path,thumbnail_path FROM screenshot_queue").fetchall()
     referenced = {Path(row["original_path"]).resolve() for row in rows}
     referenced.update(Path(row["thumbnail_path"]).resolve() for row in rows)
-    for path in (data_root() / "spool").glob("*.enc"):
+    for path in spool.glob("*.enc"):
         if path.resolve() not in referenced:
             path.unlink(missing_ok=True)
+    for path in spool.glob("*.tmp"):
+        path.unlink(missing_ok=True)
 
 
 def capture_loop(interval: int, spool_limit: int) -> None:
@@ -68,9 +102,14 @@ def capture_loop(interval: int, spool_limit: int) -> None:
                              record["thumbnail_content_type"], record["captured_at"]),
                         )
                         db.commit()
+                    Path(record["manifest_path"]).unlink(missing_ok=True)
                     add_event("screenshot_captured", {"screenshot_id": record["id"]})
         except Exception as exc:
             log.exception("Capture cycle failed: %s", exc)
+            try:
+                cleanup_orphan_spool()
+            except Exception:
+                log.exception("Local spool recovery failed")
             add_event("capture_error", {"message": str(exc)[:300]})
         next_tick += interval
         remaining = next_tick - time.monotonic()
