@@ -8,6 +8,7 @@ TARGET="$BACKUP_DIR/activity-$STAMP.dump"
 TEMP="$TARGET.tmp"
 
 cd "$PROJECT_DIR"
+docker compose up -d postgres
 install -d -m 700 "$BACKUP_DIR"
 docker compose exec -T postgres pg_dump -U activity -d activity -Fc > "$TEMP"
 chmod 600 "$TEMP"
