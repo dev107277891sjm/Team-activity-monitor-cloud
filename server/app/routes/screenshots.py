@@ -22,8 +22,6 @@ def aware(value: datetime) -> datetime:
 async def prepare_upload(payload: PrepareUploadRequest,
                          device: Device = Depends(current_device),
                          db: AsyncSession = Depends(get_db)):
-    if not device.capture_enabled:
-        raise HTTPException(status_code=403, detail="Screenshot capture is disabled for this device")
     if payload.file_size > settings.max_screenshot_bytes or payload.thumbnail_size > 5_000_000:
         raise HTTPException(status_code=413, detail="Image exceeds configured size limit")
     if payload.content_type not in {"image/webp", "image/png"}:
@@ -35,6 +33,10 @@ async def prepare_upload(payload: PrepareUploadRequest,
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid screenshot UUID")
     row = await db.get(Screenshot, screenshot_id)
+    # A pause blocks new captures, but must not strand screenshots already
+    # queued locally before the pause reached the device.
+    if not device.capture_enabled and row is None:
+        raise HTTPException(status_code=403, detail="Screenshot capture is disabled for this device")
     if row:
         if (row.device_id != device.id or row.sha256 != payload.sha256
                 or row.thumbnail_sha256 != payload.thumbnail_sha256):
