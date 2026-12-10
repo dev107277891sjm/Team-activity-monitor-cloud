@@ -114,4 +114,8 @@ def sync_once() -> int:
                     db.commit()
             except Exception:
                 pass
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
+    with connect() as db:
+        db.execute("DELETE FROM activity_events WHERE uploaded=1 AND occurred_at < ?", (cutoff,))
+        db.commit()
     return uploaded
