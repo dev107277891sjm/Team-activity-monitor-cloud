@@ -21,7 +21,7 @@ The initial MVP source has been added to the feature branch. Source creation is 
 | 1. Cloud foundation | Implemented, unverified | FastAPI, SQLAlchemy models, Alembic bootstrap, Docker Compose, Caddy, health endpoints. |
 | 2. Private owner/device identity | Implemented, unverified | One-owner bootstrap CLI, Argon2id password hashing, DB-backed sessions, login throttling, device pairing tokens and revocation. |
 | 3. Screenshot storage | Implemented, unverified | Presigned S3 upload, finalize checks for sizes and checksum metadata, authenticated image URLs, 90-day lifecycle/DB cleanup. |
-| 4. Dashboard | Initial implementation | Login, overview, timeline, gallery and device command UI. Date filters, UX refinements and full end-to-end validation remain. |
+| 4. Dashboard | Initial implementation | Login, overview, timeline, gallery, UTC date filters, screenshot deletion, device enrollment, device presence and command history. UX refinements and full end-to-end validation remain. |
 | 5. Windows client | Initial implementation | Composite capture, local encrypted spool, SQLite queue, retry/backoff, tray, boot supervisor and logon tasks. Requires Windows 10/11 VM testing and installer hardening. |
 | 6. Remote management/update | Partial | Pause/resume/restart/stop/disable/enable/revoke commands are scaffolded. Signed update manifest, package verification and rollback are not implemented. |
 | 7. Production readiness | Not started | VPS deployment, S3 provider verification, backup/restore, security review, resource benchmarks and acceptance testing remain. |
@@ -37,7 +37,7 @@ The initial MVP source has been added to the feature branch. Source creation is 
 - Device heartbeat, event batch ingestion, command polling/acknowledgement.
 - S3 presigned upload/download URLs.
 - Finalize checks for original/thumbnail size and S3 SHA-256 metadata.
-- Private dashboard pages for overview, timeline, gallery, and devices.
+- Private dashboard pages for overview, timeline, gallery, and devices; UTC date filtering, screenshot deletion, device presence and recent command history.
 - 90-day S3 lifecycle policy and daily database cleanup script.
 
 ## 4. Implemented Windows client features
