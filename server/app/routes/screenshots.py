@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 from app.config import settings
 from app.db import get_db
 from app.models import Device, Screenshot, AuditEvent
@@ -74,8 +75,8 @@ async def finalize(screenshot_id: str, payload: FinalizeRequest,
         raise HTTPException(status_code=409, detail="Checksum does not match prepared upload")
     storage = get_storage()
     try:
-        original = storage.head(row.original_key)
-        thumbnail = storage.head(row.thumbnail_key)
+        original = await run_in_threadpool(storage.head, row.original_key)
+        thumbnail = await run_in_threadpool(storage.head, row.thumbnail_key)
     except Exception as exc:
         raise HTTPException(status_code=409, detail="Both image objects must be uploaded before finalize") from exc
     if original.get("ContentLength") != row.file_size or thumbnail.get("ContentLength") != row.thumbnail_size:
@@ -122,8 +123,8 @@ async def delete_screenshot(screenshot_id: str, owner=Depends(current_owner),
     if not row:
         raise HTTPException(status_code=404)
     storage = get_storage()
-    storage.delete(row.original_key)
-    storage.delete(row.thumbnail_key)
+    await run_in_threadpool(storage.delete, row.original_key)
+    await run_in_threadpool(storage.delete, row.thumbnail_key)
     db.add(AuditEvent(id=str(uuid.uuid4()), action="screenshot_deleted", target_id=screenshot_id))
     await db.delete(row)
     await db.commit()
