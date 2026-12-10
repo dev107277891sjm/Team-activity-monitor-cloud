@@ -10,7 +10,7 @@ class Base(DeclarativeBase):
 
 engine_options = {"pool_pre_ping": True}
 if settings.database_url.startswith("postgresql"):
-    engine_options.update({"pool_size": 5, "max_overflow": 5})
+    engine_options.update({"pool_size": 3, "max_overflow": 2})
 engine = create_async_engine(settings.database_url, **engine_options)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
 
