@@ -29,10 +29,39 @@ jobs:
         shell: pwsh
         working-directory: client
         run: .\build.ps1
-      - name: Publish build artifacts
+      - name: Smoke-test Windows runtime imports and executable outputs
+        shell: pwsh
+        working-directory: client
+        run: |
+          python -c "import activity_client.agent; import activity_client.tray; import activity_client.windows.service; print('Windows client imports OK')"
+          $expected = @("TeamActivityAgent.exe", "TeamActivityService.exe", "TeamActivityEnroll.exe")
+          foreach ($name in $expected) {
+            $path = Join-Path "dist" $name
+            if (-not (Test-Path $path)) { throw "Missing build output: $path" }
+          }
+      - name: Assemble installable release package
+        shell: pwsh
+        run: |
+          $package = "client/release-package"
+          if (Test-Path $package) { Remove-Item $package -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path "$package/dist", "$package/installer" | Out-Null
+          Copy-Item "client/dist/*.exe" "$package/dist/" -Force
+          Copy-Item "client/installer/*.ps1" "$package/installer/" -Force
+          Copy-Item "client/README.md" "$package/README.md" -Force
+          @(
+            "Commit: $env:GITHUB_SHA"
+            "Built UTC: $([DateTime]::UtcNow.ToString('o'))"
+            "Target: Windows 10/11 x64"
+          ) | Set-Content "$package/BUILD-INFO.txt" -Encoding utf8
+          $checksums = Get-ChildItem "$package/dist/*.exe" | ForEach-Object {
+            $hash = Get-FileHash $_.FullName -Algorithm SHA256
+            "$($hash.Hash)  dist/$($_.Name)"
+          }
+          $checksums | Set-Content "$package/SHA256SUMS.txt" -Encoding ascii
+      - name: Publish installable Windows package
         uses: actions/upload-artifact@v4
         with:
           name: team-activity-monitor-windows-${{ github.sha }}
-          path: client/dist/*.exe
+          path: client/release-package/
           if-no-files-found: error
           retention-days: 14

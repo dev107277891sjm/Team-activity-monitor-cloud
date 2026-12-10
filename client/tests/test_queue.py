@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 import sqlite3
+import pytest
 from activity_client import db as local_db
+from activity_client import agent as local_agent
 
 
 def test_local_queue_schema_and_state(tmp_path, monkeypatch):
@@ -71,3 +73,95 @@ def test_event_keeps_original_occurred_at(tmp_path, monkeypatch):
     with local_db.connect() as conn:
         row = conn.execute("SELECT occurred_at FROM activity_events").fetchone()
     assert row["occurred_at"] == original.isoformat()
+
+
+def test_capture_loop_commits_record_and_removes_manifest(tmp_path, monkeypatch):
+    monkeypatch.setattr(local_db, "database_path", lambda: tmp_path / "queue.sqlite3")
+    local_db.init_db()
+    monkeypatch.setattr(local_agent, "data_root", lambda: tmp_path)
+    monkeypatch.setattr(local_agent, "spool_bytes", lambda: 0)
+    monkeypatch.setattr(local_agent, "workstation_locked", lambda: False)
+
+    manifest = tmp_path / "spool" / "shot.manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("{}", encoding="utf-8")
+    record = {
+        "id": "capture-loop-test",
+        "captured_at": "2026-12-10T12:00:00+00:00",
+        "original_path": str(tmp_path / "spool" / "original.enc"),
+        "thumbnail_path": str(tmp_path / "spool" / "thumbnail.enc"),
+        "sha256": "a" * 64,
+        "thumbnail_sha256": "b" * 64,
+        "file_size": 100,
+        "thumbnail_size": 50,
+        "width": 1920,
+        "height": 1080,
+        "monitor_layout": "{}",
+        "content_type": "image/webp",
+        "thumbnail_content_type": "image/webp",
+        "manifest_path": str(manifest),
+    }
+    monkeypatch.setattr(local_agent, "capture_composite", lambda: record)
+
+    class StopCaptureLoop(Exception):
+        pass
+
+    def stop_after_one_cycle(_seconds):
+        raise StopCaptureLoop()
+
+    monkeypatch.setattr(local_agent.time, "sleep", stop_after_one_cycle)
+    with pytest.raises(StopCaptureLoop):
+        local_agent.capture_loop(interval=20, spool_limit=1024)
+
+    assert not manifest.exists()
+    with local_db.connect() as conn:
+        row = conn.execute(
+            "SELECT status,sha256 FROM screenshot_queue WHERE id=?",
+            ("capture-loop-test",),
+        ).fetchone()
+    assert row["status"] == "pending"
+    assert row["sha256"] == "a" * 64
+
+
+def test_orphan_manifest_is_recovered_after_restart(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(local_db, "database_path", lambda: tmp_path / "queue.sqlite3")
+    local_db.init_db()
+    monkeypatch.setattr(local_agent, "data_root", lambda: tmp_path)
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    original = spool / "recovered.original.enc"
+    thumbnail = spool / "recovered.thumb.enc"
+    manifest = spool / "recovered.manifest.json"
+    original.write_bytes(b"encrypted-original")
+    thumbnail.write_bytes(b"encrypted-thumbnail")
+    manifest.write_text(
+        json.dumps({
+            "id": "recovered-shot",
+            "captured_at": "2026-12-10T12:00:00+00:00",
+            "original_path": str(original),
+            "thumbnail_path": str(thumbnail),
+            "sha256": "c" * 64,
+            "thumbnail_sha256": "d" * 64,
+            "file_size": 100,
+            "thumbnail_size": 50,
+            "width": 1920,
+            "height": 1080,
+            "monitor_layout": "{}",
+            "content_type": "image/webp",
+            "thumbnail_content_type": "image/webp",
+        }),
+        encoding="utf-8",
+    )
+
+    local_agent.cleanup_orphan_spool()
+
+    assert not manifest.exists()
+    assert original.exists() and thumbnail.exists()
+    with local_db.connect() as conn:
+        row = conn.execute(
+            "SELECT status FROM screenshot_queue WHERE id=?",
+            ("recovered-shot",),
+        ).fetchone()
+    assert row["status"] == "pending"
