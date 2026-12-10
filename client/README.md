@@ -34,7 +34,7 @@ The Windows Client Build GitHub Actions workflow also publishes an installable a
 3. Generate a one-time pairing token (valid for 10 minutes).
 4. Extract the downloaded Windows release artifact (or use the local client build directory) so that dist/ and installer/ are sibling folders.
 5. Open PowerShell as Administrator in that extracted package root.
-6. Execute .\\installer\\install.ps1.
+6. Execute .\installer\install.ps1.
 7. The console enrollment app asks for the dashboard URL, pairing token, and device name.
 8. Verify the device appears in Dashboard > Devices and the timeline shows boot, sign-in, agent start, lock/unlock and captures.
 
@@ -44,7 +44,7 @@ The installer registers a normal Windows service for boot-time supervision and p
 
 The client writes encrypted original and thumbnail files to ProgramData before any upload attempt. SQLite records the capture ID, timestamp, checksums, file sizes, monitor geometry and retry state. Pending items upload oldest-first when the network is available. Local files are removed only after the server verifies both uploaded objects and acknowledges finalization.
 
-If the local spool quota is reached, capture pauses and a local event is queued. Free disk space and resume capture from the tray or dashboard.
+If the local spool quota is reached, capture pauses and a local event is queued. Free disk space, then resume capture from the system tray.
 
 ## Uninstall
 
