@@ -1,10 +1,11 @@
 import logging
+import os
 import time
-from pathlib import Path
+from datetime import datetime, timezone
 from activity_client import __version__
 from activity_client.capture import capture_composite
 from activity_client.config import load_config
-from activity_client.db import init_db, connect, add_event, get_state
+from activity_client.db import init_db, connect, add_event, get_state, set_state
 from activity_client.lock_state import workstation_locked
 from activity_client.paths import data_root
 from activity_client.sync import sync_once
@@ -20,20 +21,41 @@ def spool_bytes() -> int:
     return sum(p.stat().st_size for p in (data_root() / "spool").glob("*.enc"))
 
 
+def session_id() -> str:
+    if os.name != "nt":
+        return "local"
+    import ctypes
+    sid = ctypes.c_ulong()
+    ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(sid))
+    return str(sid.value)
+
+
 def main() -> None:
     config = load_config()
     init_db()
+    current_session = f"{get_state('boot_id', 'unknown')}:{session_id()}"
+    previous_session = get_state("interactive_session", "")
+    if current_session != previous_session:
+        add_event("user_logon", {"session_id": session_id()})
+        set_state("interactive_session", current_session)
     add_event("capture_agent_started", {"version": __version__})
     log.info("Capture agent started")
     interval = max(10, int(config.get("capture_interval_seconds", 20)))
+    last_locked = None
     while True:
         started = time.monotonic()
+        set_state("agent_heartbeat", datetime.now(timezone.utc).isoformat())
         try:
+            locked = workstation_locked()
+            if locked != last_locked:
+                add_event("workstation_locked" if locked else "workstation_unlocked", {})
+                last_locked = locked
             enabled = get_state("capture_enabled", "1") == "1"
-            if enabled and not workstation_locked():
+            if enabled and not locked:
                 limit = int(config.get("spool_limit_gb", 20)) * 1024**3
                 if spool_bytes() >= limit:
                     add_event("local_spool_limit_reached", {"limit_gb": config.get("spool_limit_gb", 20)})
+                    set_state("capture_enabled", "0")
                 else:
                     record = capture_composite()
                     with connect() as db:
