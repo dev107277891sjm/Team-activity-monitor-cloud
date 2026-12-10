@@ -120,6 +120,14 @@ if os.name == "nt":
                         add_event("device_revoked", {"source": "server_authorization"})
                         log.error("Device authorization was rejected; remote capture has been disabled.")
                         return
+                    if get_state("network_state", "unknown") != "online":
+                        set_state("network_state", "online")
+                        add_event("network_online", {"source": "cloud_heartbeat"})
+                    if heartbeat.status_code == 401:
+                        set_state("remote_capture_enabled", "0")
+                        add_event("device_revoked", {"source": "server_authorization"})
+                        log.error("Device authorization was rejected; remote capture has been disabled.")
+                        return
                     heartbeat.raise_for_status()
                     remote_state = heartbeat.json().get("capture_enabled", True)
                     set_state("remote_capture_enabled", "1" if remote_state else "0")
@@ -135,6 +143,9 @@ if os.name == "nt":
                             headers=headers, json={"status": status, "result": message},
                         ).raise_for_status()
             except Exception as exc:
+                if get_state("network_state", "unknown") != "offline":
+                    set_state("network_state", "offline")
+                    add_event("network_offline", {"message": str(exc)[:160]})
                 log.warning("Heartbeat/command poll failed: %s", exc)
 
         def _apply_command(self, command_type):
