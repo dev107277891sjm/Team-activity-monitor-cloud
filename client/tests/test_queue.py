@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import sqlite3
 from activity_client import db as local_db
 
@@ -60,3 +61,13 @@ def test_network_recovery_wakes_retry_queue(tmp_path, monkeypatch):
     with local_db.connect() as conn:
         row = conn.execute("SELECT next_retry_at FROM screenshot_queue WHERE id='shot-2'").fetchone()
     assert row["next_retry_at"] is None
+
+
+def test_event_keeps_original_occurred_at(tmp_path, monkeypatch):
+    monkeypatch.setattr(local_db, "database_path", lambda: tmp_path / "queue.sqlite3")
+    local_db.init_db()
+    original = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
+    local_db.add_event("system_boot", {"boot": True}, occurred_at=original)
+    with local_db.connect() as conn:
+        row = conn.execute("SELECT occurred_at FROM activity_events").fetchone()
+    assert row["occurred_at"] == original.isoformat()
