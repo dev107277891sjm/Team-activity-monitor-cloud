@@ -2,8 +2,6 @@
 
 A private, single-owner Work Activity System with an offline-first Windows desktop client, a lightweight Python cloud service, private S3-compatible image storage, and a password-protected dashboard.
 
-> **Project status:** Approved architecture and implementation plan. No application code or production deployment has been created yet.
-
 ## Approved first-release configuration
 
 | Setting | Decision |
@@ -11,61 +9,54 @@ A private, single-owner Work Activity System with an offline-first Windows deskt
 | Desktop OS | Windows 10/11 |
 | Screenshot interval | 20 seconds |
 | Capture mode | All monitors together, one composite screenshot per interval |
-| Cloud retention | 90 days for screenshots, thumbnails, screenshot metadata, and activity timeline events |
+| Cloud retention | 90 days |
 | Image storage | Private S3-compatible cloud storage |
-| Dashboard access | One private owner account; no public registration or additional users |
+| Dashboard access | One private owner account; no public registration |
 
-## Goals
+## Architecture
 
-- Capture the complete virtual desktop as one composite image every 20 seconds while the user is signed in and the workstation is unlocked.
-- Preserve monitor layout, resolution, and display-position metadata.
-- Keep capture working offline using an encrypted local queue.
-- Synchronize queued screenshots safely after connectivity returns.
-- Browse screenshots and system activity by date and time in a private dashboard.
-- Record boot/reboot, sign-in, lock/unlock, client lifecycle, network, and capture events on one timeline.
-- Start a Windows background service at boot and the interactive capture agent at user sign-in.
-- Provide authorized remote pause, resume, restart, update, disable, enable, and device-revocation controls.
-- Keep server CPU and RAM use low by moving image encoding and thumbnail generation to the desktop client.
+1. **Windows service supervisor** — starts at boot, records boot and sign-in/sign-out events, supervises the interactive agent, and polls for authorized commands.
+2. **Interactive capture agent** — starts at user sign-in, captures the virtual desktop every 20 seconds, generates thumbnails locally, and stores encrypted files plus queue metadata before attempting upload.
+3. **Cloud API/dashboard** — FastAPI, PostgreSQL, Jinja2/HTMX, and private S3-compatible object storage.
+4. **Remote management** — device-scoped commands for pause, resume, restart, stop capture, disable/enable, and device revocation. Signed update installation is not yet enabled.
 
-## Architecture at a glance
+The Windows service and capture agent are separate because Windows services cannot directly capture the logged-in user's interactive desktop.
 
-1. **Windows service supervisor** — starts with Windows, records boot/session events, manages the interactive agent, checks for authorized commands, and recovers the agent after unexpected failure.
-2. **Per-user desktop capture agent** — runs in the logged-in desktop session, captures all monitors into one composite image, creates thumbnails, writes to SQLite plus an encrypted local spool, and uploads when online.
-3. **Python cloud API and private dashboard** — FastAPI, PostgreSQL, server-rendered HTML/HTMX, and S3-compatible object storage.
-4. **Remote management plane** — authenticated, audited, expiring, device-scoped commands and signed client updates.
+## Current repository contents
 
-The Windows service and interactive capture agent are separate because Windows services cannot directly capture the signed-in user's desktop session.
+- `server/`: FastAPI application, SQLAlchemy models, owner login, device enrollment, screenshot upload/finalize APIs, timeline/gallery/device dashboard, Alembic bootstrap, and retention script.
+- `client/`: Windows capture agent, composite multi-monitor capture, DPAPI-protected local key, encrypted screenshot spool, SQLite queue, retry/backoff synchronization, system-tray controls, Windows service supervisor, and installer/uninstaller scripts.
+- `deployment/`: Docker Compose, Caddy, environment template, S3 lifecycle policy, and systemd retention timer.
+- `.github/workflows/ci.yml`: Python compile and server unit-test workflow.
+- `docs/`: architecture, requirements, security, and phased implementation plan.
 
-## Retention and storage
+## Quick start — cloud
 
-- Original composite screenshots, thumbnails, screenshot metadata, and activity timeline events have a 90-day cloud retention period.
-- S3-compatible lifecycle rules expire original and thumbnail objects after 90 days.
-- A daily lightweight maintenance job removes corresponding expired database records.
-- Local queued images are never removed before successful cloud acknowledgement.
-- Storage capacity must be measured using representative multi-monitor captures before production sizing.
+See [deployment/README.md](deployment/README.md). The deployment requires your own VPS, domain, and private S3-compatible bucket. No cloud credentials or production secrets are committed.
 
-## Important control and safety boundary
+## Quick start — Windows client
 
-The tray UI will not offer an ordinary Exit command. The supervisor can restart the capture agent after unexpected termination. The application remains visible and documented, and the local Windows administrator retains standard stop, disable, and uninstall controls. The design will not hide the process, defeat Task Manager, or prevent an authorized administrator from controlling the software.
+See [client/README.md](client/README.md). Build and test on Windows 10/11. Create a one-time pairing token in the private dashboard, then run the elevated installer.
 
-A dashboard **Stop Capture** command stops screenshot capture and the interactive agent while leaving the small management service available for future commands. A full service shutdown cannot receive remote commands until the service is started again.
+## Security and operational boundaries
 
-## Documentation
+- No public dashboard registration.
+- Dashboard and screenshots require the single owner's authenticated session.
+- S3 bucket must remain private; image access uses short-lived signed URLs.
+- Local screenshot files are encrypted and are retained until the server confirms successful upload.
+- The tray UI has no ordinary Exit item; the supervisor can restart an unexpectedly terminated agent.
+- Local administrators retain standard Windows stop, disable, and uninstall controls. The application does not hide itself or interfere with Task Manager.
+- The dashboard Stop Capture command stops capture but leaves the supervisor available for future remote commands.
+- No keyboard logging, microphone, webcam, or arbitrary remote shell execution.
 
-- [System architecture](docs/architecture.md)
-- [Product requirements and acceptance criteria](docs/requirements.md)
-- [Security, operations, and resource budget](docs/security-and-operations.md)
-- [Phased implementation plan and storage capacity model](docs/implementation-plan.md)
+## Retention and capacity
 
-## Technology direction
+Original screenshots, thumbnails, screenshot metadata, activity timeline events, and operational audit events have a 90-day cloud retention policy. S3 lifecycle rules expire image objects; the daily retention script removes matching database rows.
 
-- Desktop: Python, PySide6, MSS, Pillow, SQLite, HTTPX, Windows Service Control Manager integration, Windows Credential Manager / DPAPI.
-- Server: Python, FastAPI, SQLAlchemy, Alembic, PostgreSQL, Jinja2, HTMX.
-- Images: lossless WebP originals where supported, PNG fallback, locally generated WebP thumbnails.
-- Storage: private S3-compatible object storage; PostgreSQL stores metadata, not image binaries.
-- Deployment: Docker Compose and Caddy on a small Ubuntu VPS.
-- Initial desktop target: Windows 10/11. Other operating systems are out of scope for the first release.
+At 20-second intervals, a device creates 180 screenshots/hour. Actual storage depends on monitor count, resolution, desktop content, and lossless encoding. See [docs/implementation-plan.md](docs/implementation-plan.md) for capacity examples.
 
-## Current implementation status
+## Implementation status
 
-Architecture and planning only. No production code, installer, live cloud deployment, storage bucket, credentials, or secrets have been created. Implementation will follow the phases in [docs/implementation-plan.md](docs/implementation-plan.md).
+**Initial MVP source and deployment scaffolding have been added on the feature branch.** This is not yet a production-verified release. The repository still requires CI results, Windows 10/11 VM testing, S3 provider compatibility testing, VPS deployment, backup/restore testing, and signed update implementation. The dashboard's Update Client command currently reports that signed updates are not configured; it does not execute arbitrary packages or commands.
+
+Do not install this build on a primary workstation until the Windows installer and offline recovery tests have passed.
