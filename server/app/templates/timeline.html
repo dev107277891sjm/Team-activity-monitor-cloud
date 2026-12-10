@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Timeline · Team Activity Monitor{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">HISTORY</div><h1>Activity timeline</h1><p class="muted">Events are ordered by when they happened, including events synchronized after an offline period.</p></div></div>
+<section class="panel">
+{% if items %}<div class="timeline">{% for item in items %}<article class="timeline-item"><span class="timeline-dot {% if item.kind == 'screenshot' %}blue{% endif %}"></span><div class="timeline-content"><div class="section-heading"><strong>{{ item.title }}</strong><span class="muted small">{{ item.at }}</span></div>{% if item.kind == "screenshot" %}<p class="muted small">Composite desktop screenshot · {{ item.details.width }} × {{ item.details.height }} · <a href="/gallery">Open gallery</a></p>{% else %}<p class="muted small">{{ item.details }}</p>{% endif %}</div></article>{% endfor %}</div>{% else %}<p class="empty">No activity events yet. Your boot, sign-in and screenshot events will appear here.</p>{% endif %}
+</section>
+{% endblock %}

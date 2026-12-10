@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Team Activity Monitor{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+{% if owner is defined %}
+<header class="topbar">
+  <a class="brand" href="/">Team Activity Monitor</a>
+  <nav>
+    <a href="/">Overview</a><a href="/timeline">Timeline</a><a href="/gallery">Screenshots</a><a href="/devices">Devices</a>
+  </nav>
+  <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link-button" type="submit">Sign out</button></form>
+</header>
+{% endif %}
+<main class="container">{% block content %}{% endblock %}</main>
+<footer class="footer">Private workspace · Screenshots are retained for 90 days</footer>
+</body>
+</html>

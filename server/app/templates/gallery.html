@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Screenshots · Team Activity Monitor{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">CAPTURE HISTORY</div><h1>Screenshots</h1><p class="muted">One composite image for all connected monitors, captured every 20 seconds.</p></div></div>
+<section class="panel">
+{% if screenshots %}<div class="gallery-grid">{% for shot in screenshots %}<a class="shot-card" href="{{ shot.original_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ shot.thumbnail_url }}" loading="lazy" alt="Desktop screenshot captured {{ shot.captured_at }}"><div class="shot-meta"><strong>{{ shot.captured_at }}</strong><span>{{ shot.width }} × {{ shot.height }}</span></div></a>{% endfor %}</div>
+<div class="pager">{% if page > 1 %}<a class="button secondary" href="/gallery?page={{ page - 1 }}">Newer</a>{% endif %}<a class="button secondary" href="/gallery?page={{ page + 1 }}">Older</a></div>
+{% else %}<p class="empty">No screenshots uploaded yet. Once the Windows client connects, captures will appear here.</p>{% endif %}
+</section>
+{% endblock %}
