@@ -3,8 +3,9 @@
 {% block content %}
 <div class="page-heading"><div><div class="eyebrow">CAPTURE HISTORY</div><h1>Screenshots</h1><p class="muted">One composite image for all connected monitors, captured every 20 seconds.</p></div></div>
 <section class="panel">
-{% if screenshots %}<div class="gallery-grid">{% for shot in screenshots %}<a class="shot-card" href="{{ shot.original_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ shot.thumbnail_url }}" loading="lazy" alt="Desktop screenshot captured {{ shot.captured_at }}"><div class="shot-meta"><strong>{{ shot.captured_at }}</strong><span>{{ shot.width }} × {{ shot.height }}</span></div></a>{% endfor %}</div>
-<div class="pager">{% if page > 1 %}<a class="button secondary" href="/gallery?page={{ page - 1 }}">Newer</a>{% endif %}<a class="button secondary" href="/gallery?page={{ page + 1 }}">Older</a></div>
-{% else %}<p class="empty">No screenshots uploaded yet. Once the Windows client connects, captures will appear here.</p>{% endif %}
+<form method="get" action="/gallery" class="filter-bar"><label>UTC date <input type="date" name="day" value="{{ day or '' }}"></label><button class="primary" type="submit">Filter</button>{% if day %}<a class="button secondary" href="/gallery">Clear</a>{% endif %}</form>
+{% if screenshots %}<div class="gallery-grid">{% for shot in screenshots %}<article class="shot-card"><a href="{{ shot.original_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ shot.thumbnail_url }}" loading="lazy" alt="Desktop screenshot captured {{ shot.captured_at }}"></a><div class="shot-meta"><strong>{{ shot.captured_at }}</strong><span>{{ shot.width }} × {{ shot.height }}</span></div><form method="post" action="/screenshots/{{ shot.id }}/delete" class="shot-delete" onsubmit="return confirm('Permanently delete this screenshot?')"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="danger" type="submit">Delete</button></form></article>{% endfor %}</div>
+<div class="pager">{% if page > 1 %}<a class="button secondary" href="/gallery?page={{ page - 1 }}{% if day %}&day={{ day }}{% endif %}">Newer</a>{% endif %}<a class="button secondary" href="/gallery?page={{ page + 1 }}{% if day %}&day={{ day }}{% endif %}">Older</a></div>
+{% else %}<p class="empty">No screenshots found for this selection. Captures will appear after your Windows client connects.</p>{% endif %}
 </section>
 {% endblock %}
