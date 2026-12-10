@@ -1,0 +1,30 @@
+import argparse
+import asyncio
+from sqlalchemy import select
+from app.db import SessionLocal
+from app.models import OwnerAccount
+from app.security import hash_password
+
+
+async def create_owner(email: str, password: str) -> None:
+    async with SessionLocal() as db:
+        existing = await db.scalar(select(OwnerAccount))
+        if existing:
+            raise SystemExit("An owner account already exists. Use the documented recovery procedure.")
+        db.add(OwnerAccount(email=email.strip().lower(), password_hash=hash_password(password)))
+        await db.commit()
+    print(f"Owner account created for {email.strip().lower()}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Create the one private dashboard owner account.")
+    parser.add_argument("--email", required=True)
+    parser.add_argument("--password", required=True)
+    args = parser.parse_args()
+    if len(args.password) < 14:
+        raise SystemExit("Use a password with at least 14 characters.")
+    asyncio.run(create_owner(args.email, args.password))
+
+
+if __name__ == "__main__":
+    main()
