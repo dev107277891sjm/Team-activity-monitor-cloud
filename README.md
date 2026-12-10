@@ -17,7 +17,7 @@ A private, single-owner Work Activity System with an offline-first Windows deskt
 
 1. **Windows service supervisor** — starts at boot, records boot and sign-in/sign-out events, supervises the interactive agent, and polls for authorized commands.
 2. **Interactive capture agent** — starts at user sign-in, captures the virtual desktop every 20 seconds, generates thumbnails locally, and stores encrypted files plus queue metadata before attempting upload.
-3. **Cloud API/dashboard** — FastAPI, PostgreSQL, Jinja2/HTMX, and private S3-compatible object storage.
+3. **Cloud API/dashboard** — FastAPI, PostgreSQL, Jinja2 server-rendered HTML, and private S3-compatible object storage.
 4. **Remote management** — device-scoped commands for pause, resume, restart, stop capture, disable/enable, and device revocation. Signed update installation is not yet enabled.
 
 The Windows service and capture agent are separate because Windows services cannot directly capture the logged-in user's interactive desktop.
