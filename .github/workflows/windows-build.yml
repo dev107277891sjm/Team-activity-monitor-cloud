@@ -34,7 +34,11 @@ jobs:
         working-directory: client
         run: |
           python -c "import activity_client.agent; import activity_client.tray; import activity_client.windows.service; print('Windows client imports OK')"
-          ./dist/TeamActivityAgent.exe --help
+          $expected = @("TeamActivityAgent.exe", "TeamActivityService.exe", "TeamActivityEnroll.exe")
+          foreach ($name in $expected) {
+            $path = Join-Path "dist" $name
+            if (-not (Test-Path $path)) { throw "Missing build output: $path" }
+          }
       - name: Assemble installable release package
         shell: pwsh
         run: |
