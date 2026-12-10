@@ -6,13 +6,14 @@ $SourceDir = Join-Path $PSScriptRoot "..\dist"
 New-Item -ItemType Directory -Force -Path $InstallDir, $DataDir | Out-Null
 Copy-Item (Join-Path $SourceDir "TeamActivityAgent.exe") $InstallDir -Force
 Copy-Item (Join-Path $SourceDir "TeamActivityService.exe") $InstallDir -Force
+Copy-Item (Join-Path $SourceDir "TeamActivityEnroll.exe") $InstallDir -Force
 
 # Keep the shared queue readable only by SYSTEM, Administrators, and this user.
 icacls $DataDir /inheritance:r | Out-Null
 icacls $DataDir /grant:r "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F" "$($env:USERDOMAIN)\$($env:USERNAME):(OI)(CI)M" | Out-Null
 
 Write-Host "Create a one-time pairing token in Dashboard > Devices."
-& (Join-Path $InstallDir "TeamActivityAgent.exe") --enroll
+& (Join-Path $InstallDir "TeamActivityEnroll.exe")
 if ($LASTEXITCODE -ne 0) { throw "Device enrollment failed." }
 
 $Agent = Join-Path $InstallDir "TeamActivityAgent.exe"
