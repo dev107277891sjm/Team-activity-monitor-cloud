@@ -21,8 +21,8 @@ def aware(value: datetime) -> datetime:
 async def prepare_upload(payload: PrepareUploadRequest,
                          device: Device = Depends(current_device),
                          db: AsyncSession = Depends(get_db)):
-    if payload.file_size > settings.max_screenshot_bytes:
-        raise HTTPException(status_code=413, detail="Screenshot exceeds configured size limit")
+    if payload.file_size > settings.max_screenshot_bytes or payload.thumbnail_size > 5_000_000:
+        raise HTTPException(status_code=413, detail="Image exceeds configured size limit")
     if payload.content_type not in {"image/webp", "image/png"}:
         raise HTTPException(status_code=415, detail="Unsupported original image type")
     if payload.thumbnail_content_type not in {"image/webp", "image/png"}:
@@ -33,7 +33,8 @@ async def prepare_upload(payload: PrepareUploadRequest,
         raise HTTPException(status_code=422, detail="Invalid screenshot UUID")
     row = await db.get(Screenshot, screenshot_id)
     if row:
-        if row.device_id != device.id or row.sha256 != payload.sha256:
+        if (row.device_id != device.id or row.sha256 != payload.sha256
+                or row.thumbnail_sha256 != payload.thumbnail_sha256):
             raise HTTPException(status_code=409, detail="Screenshot ID conflict")
     else:
         captured = aware(payload.captured_at)
@@ -45,7 +46,8 @@ async def prepare_upload(payload: PrepareUploadRequest,
             original_key=f"originals/{device.id}/{prefix}/{screenshot_id}.{suffix}",
             thumbnail_key=f"thumbnails/{device.id}/{prefix}/{screenshot_id}.{thumb_suffix}",
             sha256=payload.sha256, thumbnail_sha256=payload.thumbnail_sha256,
-            file_size=payload.file_size, width=payload.width, height=payload.height,
+            file_size=payload.file_size, thumbnail_size=payload.thumbnail_size,
+            width=payload.width, height=payload.height,
             monitor_layout=payload.monitor_layout, status="pending",
         )
         db.add(row)
@@ -53,8 +55,8 @@ async def prepare_upload(payload: PrepareUploadRequest,
     storage = get_storage()
     return {
         "screenshot_id": screenshot_id,
-        "original_upload_url": storage.presign_put(row.original_key, payload.content_type),
-        "thumbnail_upload_url": storage.presign_put(row.thumbnail_key, payload.thumbnail_content_type),
+        "original_upload_url": storage.presign_put(row.original_key, payload.content_type, row.sha256),
+        "thumbnail_upload_url": storage.presign_put(row.thumbnail_key, payload.thumbnail_content_type, row.thumbnail_sha256),
         "expires_in": settings.presigned_url_ttl_seconds,
     }
 
@@ -74,8 +76,12 @@ async def finalize(screenshot_id: str, payload: FinalizeRequest,
         thumbnail = storage.head(row.thumbnail_key)
     except Exception as exc:
         raise HTTPException(status_code=409, detail="Both image objects must be uploaded before finalize") from exc
-    if original.get("ContentLength") != row.file_size:
-        raise HTTPException(status_code=409, detail="Original image size mismatch")
+    if original.get("ContentLength") != row.file_size or thumbnail.get("ContentLength") != row.thumbnail_size:
+        raise HTTPException(status_code=409, detail="Image size mismatch")
+    if original.get("Metadata", {}).get("sha256") != row.sha256:
+        raise HTTPException(status_code=409, detail="Original image checksum metadata mismatch")
+    if thumbnail.get("Metadata", {}).get("sha256") != row.thumbnail_sha256:
+        raise HTTPException(status_code=409, detail="Thumbnail checksum metadata mismatch")
     row.status = "available"
     row.uploaded_at = datetime.now(timezone.utc)
     await db.commit()
