@@ -45,7 +45,10 @@ def main():
     tray.show()
 
     def refresh():
-        enabled = get_state("capture_enabled", "1") == "1"
+        enabled = (
+            get_state("capture_enabled", "1") == "1"
+            and get_state("remote_capture_enabled", "1") == "1"
+        )
         pending = pending_count()
         status.setText(f"Status: {'Capturing' if enabled else 'Paused'} · {pending} queued")
         tray.setToolTip(f"Team Activity Monitor — {'Capturing' if enabled else 'Paused'} · {pending} queued")
