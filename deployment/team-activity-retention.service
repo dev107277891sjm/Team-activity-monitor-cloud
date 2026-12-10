@@ -1,0 +1,9 @@
+[Unit]
+Description=Team Activity Monitor 90-day database retention cleanup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/team-activity-monitor-cloud/deployment
+ExecStart=/usr/bin/docker compose run --rm --no-deps api python scripts/run_retention.py
