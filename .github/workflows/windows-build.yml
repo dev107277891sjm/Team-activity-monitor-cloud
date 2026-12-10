@@ -29,6 +29,12 @@ jobs:
         shell: pwsh
         working-directory: client
         run: .\build.ps1
+      - name: Smoke-test Windows runtime imports and agent CLI
+        shell: pwsh
+        working-directory: client
+        run: |
+          python -c "import activity_client.agent; import activity_client.tray; import activity_client.windows.service; print('Windows client imports OK')"
+          .\\dist\\TeamActivityAgent.exe --help
       - name: Assemble installable release package
         shell: pwsh
         run: |
