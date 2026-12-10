@@ -8,12 +8,10 @@ class Base(DeclarativeBase):
     pass
 
 
-engine = create_async_engine(
-    settings.database_url,
-    pool_pre_ping=True,
-    pool_size=5 if settings.database_url.startswith("postgresql") else 1,
-    max_overflow=5 if settings.database_url.startswith("postgresql") else 0,
-)
+engine_options = {"pool_pre_ping": True}
+if settings.database_url.startswith("postgresql"):
+    engine_options.update({"pool_size": 5, "max_overflow": 5})
+engine = create_async_engine(settings.database_url, **engine_options)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
 
 
