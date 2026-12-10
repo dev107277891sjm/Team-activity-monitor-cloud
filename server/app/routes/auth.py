@@ -1,6 +1,6 @@
 import secrets
-from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, Form, Request
+import uuid
+from fastapi import APIRouter, Depends, Form, Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,7 +9,6 @@ from app.models import OwnerAccount, WebSession, AuditEvent
 from app.security import verify_password, digest, new_session_values, current_owner
 from app.config import settings
 from app.templates import templates
-import uuid
 
 router = APIRouter()
 
@@ -46,9 +45,13 @@ async def login(
 @router.post("/logout")
 async def logout(
     request: Request,
+    csrf_token: str = Form(...),
     owner: OwnerAccount = Depends(current_owner),
     db: AsyncSession = Depends(get_db),
 ):
+    expected = getattr(request.state, "csrf_token", "")
+    if not expected or not secrets.compare_digest(expected, csrf_token):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
     token = request.cookies.get(settings.cookie_name, "")
     row = await db.scalar(select(WebSession).where(WebSession.token_hash == digest(token)))
     if row:
