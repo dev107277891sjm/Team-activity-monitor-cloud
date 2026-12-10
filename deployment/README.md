@@ -52,7 +52,7 @@ Back up PostgreSQL daily and test restore:
 
    docker compose exec -T postgres pg_dump -U activity activity > activity-$(date +%F).sql
 
-Store backups securely and define backup expiration separately. Do not retain screenshot content beyond the intended policy.
+Store backups securely. The included backup timer retains dumps for 30 days; a dump can contain metadata that has since aged out of the live database, so this backup window is separate from the 90-day live-data retention policy. Object storage screenshots are not included in PostgreSQL dumps.
 
 ## Important
 
