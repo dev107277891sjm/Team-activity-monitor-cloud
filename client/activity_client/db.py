@@ -42,6 +42,8 @@ def init_db() -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(screenshot_queue)")}
         if "next_retry_at" not in columns:
             db.execute("ALTER TABLE screenshot_queue ADD COLUMN next_retry_at TEXT")
+        # Recover records interrupted while an upload was in progress.
+        db.execute("UPDATE screenshot_queue SET status='retry_wait', next_retry_at=NULL WHERE status='uploading'")
         db.commit()
 
 
