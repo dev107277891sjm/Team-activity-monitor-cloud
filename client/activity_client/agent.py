@@ -22,6 +22,16 @@ def spool_bytes() -> int:
     return sum(p.stat().st_size for p in (data_root() / "spool").glob("*.enc"))
 
 
+def cleanup_orphan_spool() -> None:
+    with connect() as db:
+        rows = db.execute("SELECT original_path,thumbnail_path FROM screenshot_queue").fetchall()
+    referenced = {Path(row["original_path"]).resolve() for row in rows}
+    referenced.update(Path(row["thumbnail_path"]).resolve() for row in rows)
+    for path in (data_root() / "spool").glob("*.enc"):
+        if path.resolve() not in referenced:
+            path.unlink(missing_ok=True)
+
+
 def capture_loop(interval: int, spool_limit: int) -> None:
     next_tick = time.monotonic()
     last_locked = None
@@ -83,6 +93,7 @@ def sync_loop() -> None:
 def main() -> None:
     config = load_config()
     init_db()
+    cleanup_orphan_spool()
     add_event("capture_agent_started", {"version": __version__})
     log.info("Capture agent started")
     interval = max(10, int(config.get("capture_interval_seconds", 20)))
