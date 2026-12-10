@@ -58,6 +58,26 @@ def main():
         pause.setEnabled(enabled)
         resume.setEnabled(not enabled)
 
+    last_network_state = {"value": None}
+
+    def refresh():
+        network = get_state("network_state", "unknown")
+        if network != last_network_state["value"]:
+            if network == "offline":
+                tray.showMessage("Connection unavailable", "Screenshots are being saved locally until the cloud connection returns.")
+            elif network == "online" and last_network_state["value"] == "offline":
+                tray.showMessage("Connection restored", "Pending screenshots will synchronize automatically.")
+            last_network_state["value"] = network
+        enabled = (
+            get_state("capture_enabled", "1") == "1"
+            and get_state("remote_capture_enabled", "1") == "1"
+        )
+        pending = pending_count()
+        status.setText(f"Status: {'Capturing' if enabled else 'Paused'} · {network.title()} · {pending} queued")
+        tray.setToolTip(f"Team Activity Monitor — {'Capturing' if enabled else 'Paused'} · {network.title()} · {pending} queued")
+        pause.setEnabled(enabled)
+        resume.setEnabled(not enabled)
+
     timer = QTimer()
     timer.timeout.connect(refresh)
     timer.start(5000)
