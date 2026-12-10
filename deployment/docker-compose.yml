@@ -1,6 +1,18 @@
 services:
   postgres:
     image: postgres:16-alpine
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=30
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - effective_cache_size=384MB
     environment:
       POSTGRES_DB: activity
       POSTGRES_USER: activity
@@ -13,7 +25,8 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
-    mem_limit: 768m
+    cpus: 0.75
+    mem_limit: 640m
 
   api:
     build:
@@ -27,7 +40,8 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
-    mem_limit: 768m
+    cpus: 1.0
+    mem_limit: 512m
 
   caddy:
     image: caddy:2-alpine
@@ -43,7 +57,8 @@ services:
     depends_on:
       - api
     restart: unless-stopped
-    mem_limit: 128m
+    cpus: 0.25
+    mem_limit: 96m
 
 volumes:
   postgres_data:
