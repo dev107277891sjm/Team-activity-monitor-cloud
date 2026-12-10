@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import getpass
 from sqlalchemy import select
 from app.db import SessionLocal
 from app.models import OwnerAccount
@@ -19,11 +20,14 @@ async def create_owner(email: str, password: str) -> None:
 def main():
     parser = argparse.ArgumentParser(description="Create the one private dashboard owner account.")
     parser.add_argument("--email", required=True)
-    parser.add_argument("--password", required=True)
     args = parser.parse_args()
-    if len(args.password) < 14:
+    password = getpass.getpass("New owner password (minimum 14 characters): ")
+    confirm = getpass.getpass("Confirm password: ")
+    if password != confirm:
+        raise SystemExit("Passwords do not match.")
+    if len(password) < 14:
         raise SystemExit("Use a password with at least 14 characters.")
-    asyncio.run(create_owner(args.email, args.password))
+    asyncio.run(create_owner(args.email, password))
 
 
 if __name__ == "__main__":
