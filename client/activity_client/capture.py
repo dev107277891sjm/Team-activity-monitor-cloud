@@ -87,9 +87,4 @@ def capture_composite() -> dict:
         original_path.unlink(missing_ok=True)
         thumbnail_path.unlink(missing_ok=True)
         raise
-    return {
-        "id": screenshot_id,
-        "manifest_path": str(manifest_path),
-        **manifest,
-        "manifest_path": str(manifest_path),
-    }
+    return {**manifest, "manifest_path": str(manifest_path)}
