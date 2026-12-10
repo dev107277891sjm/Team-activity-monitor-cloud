@@ -25,6 +25,8 @@ Use Windows 10/11 with Python 3.11+ and PowerShell:
 5. Confirm dist contains TeamActivityAgent.exe, TeamActivityService.exe, and TeamActivityEnroll.exe.
 6. Test all executables in a disposable Windows 10/11 VM before installing on your primary PC.
 
+The Windows Client Build GitHub Actions workflow also publishes an installable artifact. Extract the downloaded artifact ZIP as-is; it contains sibling dist/ and installer/ folders, README.md, BUILD-INFO.txt, and SHA256SUMS.txt. The installer expects this folder layout.
+
 ## Install
 
 1. Deploy the cloud server and create the single owner account.
@@ -32,8 +34,8 @@ Use Windows 10/11 with Python 3.11+ and PowerShell:
 3. Generate a one-time pairing token (valid for 10 minutes).
 4. Run PowerShell as Administrator in the client directory.
 5. Execute .\installer\install.ps1.
-6. The console enrollment app asks for the dashboard URL, pairing token, and device name.
-7. Verify the device appears in Dashboard > Devices and the timeline shows boot, sign-in, agent start, lock/unlock and captures.
+7. The console enrollment app asks for the dashboard URL, pairing token, and device name.
+8. Verify the device appears in Dashboard > Devices and the timeline shows boot, sign-in, agent start, lock/unlock and captures.
 
 The installer registers a normal Windows service for boot-time supervision and per-user scheduled tasks for the interactive capture agent and tray. The local administrator can stop, disable, or uninstall the software through standard Windows controls.
 
