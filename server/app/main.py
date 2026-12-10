@@ -1,9 +1,9 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from app.db import engine
-from app.models import Base
 from app.routes import auth, dashboard, devices, screenshots, commands
+from app.config import settings
 
 
 @asynccontextmanager
@@ -30,6 +30,8 @@ async def healthz():
 async def readyz():
     from sqlalchemy import text
     from app.db import SessionLocal
+    if not settings.storage_configured:
+        raise HTTPException(status_code=503, detail="S3-compatible object storage is not configured")
     async with SessionLocal() as db:
         await db.execute(text("SELECT 1"))
     return {"status": "ready"}
