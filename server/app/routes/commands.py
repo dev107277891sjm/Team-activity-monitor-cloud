@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.models import Device, DeviceCommand, utcnow
@@ -16,14 +16,25 @@ async def next_command(device_id: str, device: Device = Depends(current_device),
     if device.id != device_id:
         raise HTTPException(status_code=403)
     now = datetime.now(timezone.utc)
+    expired = (await db.scalars(select(DeviceCommand).where(
+        DeviceCommand.device_id == device.id,
+        DeviceCommand.status.in_(["queued", "delivered"]),
+        DeviceCommand.expires_at <= now,
+    ))).all()
+    for item in expired:
+        item.status = "expired"
+    lease_cutoff = now - timedelta(minutes=2)
     rows = (await db.scalars(select(DeviceCommand).where(
-        DeviceCommand.device_id == device.id, DeviceCommand.status == "queued",
-        DeviceCommand.expires_at > now
+        DeviceCommand.device_id == device.id,
+        DeviceCommand.expires_at > now,
+        or_(
+            DeviceCommand.status == "queued",
+            (DeviceCommand.status == "delivered") & (DeviceCommand.delivered_at < lease_cutoff),
+        ),
     ).order_by(DeviceCommand.created_at).limit(5))).all()
-    if not rows:
-        return {"commands": []}
     for row in rows:
         row.status = "delivered"
+        row.delivered_at = now
     await db.commit()
     return {"commands": [
         {"id": row.id, "type": row.command_type, "payload": row.payload, "expires_at": row.expires_at.isoformat()}
