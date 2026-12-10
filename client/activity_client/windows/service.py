@@ -38,7 +38,12 @@ if os.name == "nt":
         def SvcDoRun(self):
             self.main()
 
-        def _run_agent_task(self):
+        def _run_agent_task(self, restart=False):
+            if restart:
+                subprocess.run(
+                    ["schtasks.exe", "/End", "/TN", "TeamActivityMonitorAgent"],
+                    capture_output=True, text=True, timeout=15,
+                )
             result = subprocess.run(
                 ["schtasks.exe", "/Run", "/TN", "TeamActivityMonitorAgent"],
                 capture_output=True, text=True, timeout=20,
@@ -69,6 +74,11 @@ if os.name == "nt":
             headers = {"Authorization": f"Bearer {config['device_token']}"}
             try:
                 with httpx.Client(timeout=15) as client:
+                    heartbeat = client.post(
+                        f"{base}/api/v1/devices/{config['device_id']}/heartbeat",
+                        headers=headers,
+                    )
+                    heartbeat.raise_for_status()
                     response = client.get(
                         f"{base}/api/v1/devices/{config['device_id']}/commands/next",
                         headers=headers,
@@ -81,7 +91,7 @@ if os.name == "nt":
                             headers=headers, json={"status": status, "result": message},
                         ).raise_for_status()
             except Exception as exc:
-                log.warning("Command poll failed: %s", exc)
+                log.warning("Heartbeat/command poll failed: %s", exc)
 
         def _apply_command(self, command_type):
             if command_type in {"pause_capture", "stop_capture", "disable_client"}:
@@ -94,7 +104,7 @@ if os.name == "nt":
                 self._run_agent_task()
                 return "completed", "Capture enabled."
             if command_type == "restart_agent":
-                self._run_agent_task()
+                self._run_agent_task(restart=True)
                 add_event("capture_agent_restarted", {"source": "remote_command"})
                 return "completed", "Agent restart requested."
             if command_type == "update_client":
