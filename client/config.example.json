@@ -1,0 +1,10 @@
+{
+  "api_base_url": "https://activity.example.com",
+  "dashboard_url": "https://activity.example.com",
+  "device_id": "set-during-enrollment",
+  "device_token_protected": "set-during-enrollment",
+  "capture_interval_seconds": 20,
+  "heartbeat_interval_seconds": 45,
+  "spool_limit_gb": 20,
+  "capture_enabled": true
+}
