@@ -13,7 +13,7 @@ if os.name == "nt":
     import win32serviceutil
     import win32timezone
     from activity_client.config import load_config
-    from activity_client.db import init_db, get_state, set_state, add_event
+    from activity_client.db import init_db, get_state, set_state, add_event, wake_pending_uploads
 
     log_dir = Path(os.environ.get("PROGRAMDATA", "C:/ProgramData")) / "TeamActivityMonitor" / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -118,6 +118,7 @@ if os.name == "nt":
                     if get_state("network_state", "unknown") != "online":
                         set_state("network_state", "online")
                         add_event("network_online", {"source": "cloud_heartbeat"})
+                        wake_pending_uploads()
                     if heartbeat.status_code == 401:
                         set_state("remote_capture_enabled", "0")
                         add_event("device_revoked", {"source": "server_authorization"})
@@ -150,6 +151,7 @@ if os.name == "nt":
                 return "completed", "Capture paused by dashboard command."
             if command_type in {"resume_capture", "enable_client"}:
                 set_state("remote_capture_enabled", "1")
+                wake_pending_uploads()
                 add_event("capture_resumed", {"source": "remote_command", "command": command_type})
                 self._run_agent_task()
                 return "completed", "Capture enabled."
