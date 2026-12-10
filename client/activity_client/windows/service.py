@@ -53,7 +53,12 @@ if os.name == "nt":
             else:
                 log.info("Agent task start deferred: %s", (result.stderr or result.stdout)[:300])
 
-        def _run_tray_task(self):
+        def _run_tray_task(self, restart=False):
+            if restart:
+                subprocess.run(
+                    ["schtasks.exe", "/End", "/TN", "TeamActivityMonitorTray"],
+                    capture_output=True, text=True, timeout=15,
+                )
             result = subprocess.run(
                 ["schtasks.exe", "/Run", "/TN", "TeamActivityMonitorTray"],
                 capture_output=True, text=True, timeout=20,
@@ -75,7 +80,7 @@ if os.name == "nt":
                 except ValueError:
                     stale = True
             if stale:
-                self._run_tray_task()
+                self._run_tray_task(restart=True)
 
         def _active_console_session(self):
             import ctypes
@@ -99,7 +104,7 @@ if os.name == "nt":
                 except ValueError:
                     stale = True
             if stale:
-                self._run_agent_task()
+                self._run_agent_task(restart=True)
 
         def _poll_commands(self, config):
             base = config["api_base_url"].rstrip("/")
