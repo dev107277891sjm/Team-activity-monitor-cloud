@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -40,6 +42,8 @@ def sync_once() -> int:
                 payload = {
                     "screenshot_id": row["id"], "captured_at": row["captured_at"],
                     "sha256": row["sha256"], "thumbnail_sha256": row["thumbnail_sha256"],
+                    "content_md5": base64.b64encode(hashlib.md5(original).digest()).decode("ascii"),
+                    "thumbnail_content_md5": base64.b64encode(hashlib.md5(thumbnail).digest()).decode("ascii"),
                     "file_size": row["file_size"], "thumbnail_size": row["thumbnail_size"],
                     "width": row["width"], "height": row["height"],
                     "monitor_layout": json.loads(row["monitor_layout"]),
@@ -54,12 +58,14 @@ def sync_once() -> int:
                 targets = prepared.json()
                 client.put(
                     targets["original_upload_url"], content=original,
-                    headers={"Content-Type": row["content_type"], "x-amz-meta-sha256": row["sha256"]},
+                    headers={"Content-Type": row["content_type"], "x-amz-meta-sha256": row["sha256"],
+                             "Content-MD5": payload["content_md5"]},
                 ).raise_for_status()
                 client.put(
                     targets["thumbnail_upload_url"], content=thumbnail,
                     headers={"Content-Type": row["thumbnail_content_type"],
-                             "x-amz-meta-sha256": row["thumbnail_sha256"]},
+                             "x-amz-meta-sha256": row["thumbnail_sha256"],
+                             "Content-MD5": payload["thumbnail_content_md5"]},
                 ).raise_for_status()
                 finalized = client.post(
                     config["api_base_url"] + f"/api/v1/screenshots/{row['id']}/finalize",
