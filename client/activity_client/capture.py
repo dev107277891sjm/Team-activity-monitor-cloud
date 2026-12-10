@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,6 +9,15 @@ from PIL import Image
 import mss
 from activity_client.paths import data_root
 from activity_client.crypto import load_or_create_fernet_key, encrypt_bytes
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with temporary.open("wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
 
 
 def capture_composite() -> dict:
@@ -25,21 +35,27 @@ def capture_composite() -> dict:
                 "left": monitor["left"], "top": monitor["top"],
                 "width": monitor["width"], "height": monitor["height"],
             })
-    original_format = "WEBP"
-    original_mime = "image/webp"
+
     original = BytesIO()
     try:
         image.save(original, format="WEBP", lossless=True, method=4)
+        original_mime = "image/webp"
     except Exception:
         original = BytesIO()
         image.save(original, format="PNG", optimize=False)
-        original_format, original_mime = "PNG", "image/png"
+        original_mime = "image/png"
     original_bytes = original.getvalue()
 
     thumbnail_image = image.copy()
     thumbnail_image.thumbnail((1600, 900), Image.Resampling.LANCZOS)
     thumbnail = BytesIO()
-    thumbnail_image.save(thumbnail, format="WEBP", quality=78, method=4)
+    try:
+        thumbnail_image.save(thumbnail, format="WEBP", quality=78, method=4)
+        thumbnail_mime = "image/webp"
+    except Exception:
+        thumbnail = BytesIO()
+        thumbnail_image.save(thumbnail, format="PNG", optimize=True)
+        thumbnail_mime = "image/png"
     thumbnail_bytes = thumbnail.getvalue()
 
     screenshot_id = str(uuid.uuid4())
@@ -47,8 +63,12 @@ def capture_composite() -> dict:
     key = load_or_create_fernet_key(root / "spool.key.dpapi")
     original_path = root / "spool" / f"{screenshot_id}.original.enc"
     thumbnail_path = root / "spool" / f"{screenshot_id}.thumb.enc"
-    original_path.write_bytes(encrypt_bytes(original_bytes, key))
-    thumbnail_path.write_bytes(encrypt_bytes(thumbnail_bytes, key))
+    _atomic_write(original_path, encrypt_bytes(original_bytes, key))
+    try:
+        _atomic_write(thumbnail_path, encrypt_bytes(thumbnail_bytes, key))
+    except Exception:
+        original_path.unlink(missing_ok=True)
+        raise
     return {
         "id": screenshot_id,
         "captured_at": datetime.now(timezone.utc).isoformat(),
@@ -61,5 +81,5 @@ def capture_composite() -> dict:
         "width": image.width, "height": image.height,
         "monitor_layout": json.dumps({"virtual": virtual, "monitors": layout}),
         "content_type": original_mime,
-        "thumbnail_content_type": "image/webp",
+        "thumbnail_content_type": thumbnail_mime,
     }
