@@ -58,8 +58,13 @@ async def prepare_upload(payload: PrepareUploadRequest,
     storage = get_storage()
     return {
         "screenshot_id": screenshot_id,
-        "original_upload_url": storage.presign_put(row.original_key, payload.content_type, row.sha256),
-        "thumbnail_upload_url": storage.presign_put(row.thumbnail_key, payload.thumbnail_content_type, row.thumbnail_sha256),
+        "original_upload_url": storage.presign_put(
+            row.original_key, payload.content_type, row.sha256, payload.content_md5
+        ),
+        "thumbnail_upload_url": storage.presign_put(
+            row.thumbnail_key, payload.thumbnail_content_type, row.thumbnail_sha256,
+            payload.thumbnail_content_md5
+        ),
         "expires_in": settings.presigned_url_ttl_seconds,
     }
 
