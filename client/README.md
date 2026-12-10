@@ -32,8 +32,9 @@ The Windows Client Build GitHub Actions workflow also publishes an installable a
 1. Deploy the cloud server and create the single owner account.
 2. Sign in to the private dashboard and open Devices.
 3. Generate a one-time pairing token (valid for 10 minutes).
-4. Run PowerShell as Administrator in the client directory.
-5. Execute .\installer\install.ps1.
+4. Extract the downloaded Windows release artifact (or use the local client build directory) so that dist/ and installer/ are sibling folders.
+5. Open PowerShell as Administrator in that extracted package root.
+6. Execute .\\installer\\install.ps1.
 7. The console enrollment app asks for the dashboard URL, pairing token, and device name.
 8. Verify the device appears in Dashboard > Devices and the timeline shows boot, sign-in, agent start, lock/unlock and captures.
 
