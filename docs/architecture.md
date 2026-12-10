@@ -76,7 +76,7 @@ A single FastAPI application serves:
 - Signed client release manifest and update metadata.
 - Health and readiness endpoints.
 
-Use server-rendered Jinja2 templates with HTMX for the initial dashboard. This avoids a separate Node/React build, static asset pipeline, and extra runtime service.
+Use server-rendered Jinja2 server-rendered templates and a small same-origin JavaScript enhancement for the initial dashboard. This avoids a separate Node/React build, static asset pipeline, and extra runtime service.
 
 There is no public account-registration endpoint. Provision the single owner account through a controlled server-side bootstrap command. Device enrollment requires a short-lived, single-use pairing token generated for the owner.
 
