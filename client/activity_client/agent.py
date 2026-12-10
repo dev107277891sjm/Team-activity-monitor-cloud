@@ -33,11 +33,7 @@ def session_id() -> str:
 def main() -> None:
     config = load_config()
     init_db()
-    current_session = f"{get_state('boot_id', 'unknown')}:{session_id()}"
-    previous_session = get_state("interactive_session", "")
-    if current_session != previous_session:
-        add_event("user_logon", {"session_id": session_id()})
-        set_state("interactive_session", current_session)
+    # The Windows supervisor records sign-in/sign-out transitions from WTS session state.
     add_event("capture_agent_started", {"version": __version__})
     log.info("Capture agent started")
     interval = max(10, int(config.get("capture_interval_seconds", 20)))
