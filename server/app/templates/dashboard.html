@@ -11,7 +11,7 @@
   <div class="section-heading"><h2>Devices</h2><a class="button secondary" href="/devices">Manage devices</a></div>
   {% if devices %}
   <div class="table-wrap"><table><thead><tr><th>Device</th><th>Operating system</th><th>Last seen</th><th>Client</th><th>Status</th></tr></thead><tbody>
-  {% for device in devices %}<tr><td>{{ device.name }}</td><td>{{ device.os_version }}</td><td>{{ device.last_seen_at or "Never" }}</td><td>{{ device.client_version }}</td><td>{% if device.is_revoked %}<span class="pill red">Revoked</span>{% elif device.last_seen_at %}<span class="pill green">Registered</span>{% else %}<span class="pill gray">Waiting</span>{% endif %}</td></tr>{% endfor %}
+  {% for item in devices %}{% set device = item.device %}<tr><td>{{ device.name }}</td><td>{{ device.os_version }}</td><td>{{ device.last_seen_at or "Never" }}</td><td>{{ device.client_version }}</td><td><span class="pill {% if item.status == 'Online' %}green{% elif item.status == 'Revoked' %}red{% else %}gray{% endif %}">{{ item.status }}</span></td></tr>{% endfor %}
   </tbody></table></div>
   {% else %}<p class="empty">No desktop has been enrolled yet. Create a pairing token on the Devices page to connect your Windows PC.</p>{% endif %}
 </section>
