@@ -67,12 +67,11 @@ async def gallery(
         .order_by(desc(Screenshot.captured_at)).offset((page - 1) * 60).limit(60)
     )).all()
     storage = get_storage()
-    cards = []
-    for row in rows:
-        cards.append({
-            "id": row.id, "captured_at": row.captured_at, "width": row.width, "height": row.height,
-            "thumbnail_url": storage.presign_get(row.thumbnail_key),
-        })
+    cards = [{
+        "id": row.id, "captured_at": row.captured_at, "width": row.width, "height": row.height,
+        "thumbnail_url": storage.presign_get(row.thumbnail_key),
+        "original_url": storage.presign_get(row.original_key),
+    } for row in rows]
     return templates.TemplateResponse(request, "gallery.html", {
         "owner": owner, "screenshots": cards, "page": page,
         "csrf_token": request.state.csrf_token,
@@ -82,16 +81,16 @@ async def gallery(
 @router.get("/devices", response_class=HTMLResponse)
 async def device_page(
     request: Request, owner: OwnerAccount = Depends(current_owner),
-    db: AsyncSession = Depends(get_db), pairing_token: str | None = None,
+    db: AsyncSession = Depends(get_db),
 ):
     devices = (await db.scalars(select(Device).order_by(Device.name))).all()
     return templates.TemplateResponse(request, "devices.html", {
-        "owner": owner, "devices": devices, "pairing_token": pairing_token,
+        "owner": owner, "devices": devices, "pairing_token": None,
         "csrf_token": request.state.csrf_token,
     })
 
 
-@router.post("/devices/enrollment-token")
+@router.post("/devices/enrollment-token", response_class=HTMLResponse)
 async def create_enrollment_token(
     request: Request, csrf_token: str = Form(...),
     owner: OwnerAccount = Depends(current_owner), db: AsyncSession = Depends(get_db),
@@ -103,7 +102,11 @@ async def create_enrollment_token(
     ))
     db.add(AuditEvent(id=str(uuid.uuid4()), action="device_enrollment_token_created"))
     await db.commit()
-    return RedirectResponse(f"/devices?pairing_token={raw}", status_code=303)
+    devices = (await db.scalars(select(Device).order_by(Device.name))).all()
+    return templates.TemplateResponse(request, "devices.html", {
+        "owner": owner, "devices": devices, "pairing_token": raw,
+        "csrf_token": request.state.csrf_token,
+    })
 
 
 @router.post("/devices/{device_id}/commands")
