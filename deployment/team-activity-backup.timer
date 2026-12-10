@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Team Activity Monitor PostgreSQL backup daily
+
+[Timer]
+OnCalendar=*-*-* 02:10:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,31 @@
+[project]
+name = "team-activity-monitor-server"
+version = "0.1.0"
+description = "Private offline-first work activity monitor cloud API and dashboard"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.30,<1",
+  "sqlalchemy[asyncio]>=2.0,<3",
+  "asyncpg>=0.29,<1",
+  "alembic>=1.13,<2",
+  "pydantic-settings>=2.5,<3",
+  "jinja2>=3.1,<4",
+  "python-multipart>=0.0.9",
+  "pwdlib[argon2]>=0.2,<1",
+  "boto3>=1.35,<2",
+  "httpx>=0.27,<1",
+  "itsdangerous>=2.2,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "aiosqlite>=0.20"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

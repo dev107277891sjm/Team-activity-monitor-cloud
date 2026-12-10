@@ -1,0 +1,18 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-original-composite-screenshots-after-90-days",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "originals/" },
+      "Expiration": { "Days": 90 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    },
+    {
+      "ID": "expire-screenshot-thumbnails-after-90-days",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "thumbnails/" },
+      "Expiration": { "Days": 90 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    }
+  ]
+}

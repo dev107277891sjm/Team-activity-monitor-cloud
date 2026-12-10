@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Devices · Team Activity Monitor{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">DEVICE MANAGEMENT</div><h1>Devices</h1><p class="muted">Enroll and manage the Windows computers connected to your private account.</p></div></div>
+<section class="panel">
+  <div class="section-heading"><h2>Enroll a Windows PC</h2></div>
+  <p class="muted">Generate a single-use pairing token. It expires after 10 minutes and can be used once.</p>
+  <form method="post" action="/devices/enrollment-token"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="primary" type="submit">Generate pairing token</button></form>
+  {% if pairing_token %}<div class="alert success"><strong>Copy this token now. It is shown only once and expires in 10 minutes.</strong><code class="token">{{ pairing_token }}</code></div>{% endif %}
+</section>
+<section class="panel">
+  <h2>Registered devices</h2>
+  {% if devices %}<div class="device-list">{% for item in devices %}{% set device = item.device %}<article class="device-card"><div><strong>{{ device.name }}</strong> <span class="pill {% if item.status == 'Online' %}green{% elif item.status == 'Revoked' %}red{% else %}gray{% endif %}">{{ item.status }}</span><div class="muted small">{{ device.os_version }} · Client {{ device.client_version }} · Last seen {{ device.last_seen_at or "Never" }}</div><div class="small muted">Device ID: {{ device.id }}</div></div><div class="device-actions">
+  {% if not device.is_revoked %}
+  <form method="post" action="/devices/{{ device.id }}/commands"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><select name="command_type"><option value="pause_capture">Pause capture</option><option value="resume_capture">Resume capture</option><option value="restart_agent">Restart agent</option><option value="stop_capture">Stop capture</option><option value="enable_client">Enable client</option><option value="disable_client">Disable client</option></select><button class="secondary" type="submit">Send</button></form>
+  <form method="post" action="/devices/{{ device.id }}/revoke" data-confirm="Revoke this device?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="danger" type="submit">Revoke</button></form>
+  {% else %}<span class="pill red">Revoked</span>{% endif %}
+  </div></article>{% endfor %}</div>{% else %}<p class="empty">No devices registered.</p>{% endif %}
+</section>
+<section class="panel">
+<h2>Recent remote commands</h2>
+{% if commands %}<div class="table-wrap"><table><thead><tr><th>Created</th><th>Command</th><th>Status</th><th>Result</th></tr></thead><tbody>{% for command in commands %}<tr><td>{{ command.created_at }}</td><td>{{ command.command_type.replace("_"," ").title() }}</td><td>{{ command.status }}</td><td>{{ command.result or "—" }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No remote commands have been sent.</p>{% endif %}
+</section>
+{% endblock %}

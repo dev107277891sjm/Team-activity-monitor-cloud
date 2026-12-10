@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Overview · Team Activity Monitor{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">WORKSPACE</div><h1>Overview</h1><p class="muted">Your desktop activity, synchronization and device status.</p></div><span class="pill green">Private account</span></div>
+<section class="stats">
+  <article class="stat"><span class="muted">Screenshots stored</span><strong>{{ screenshot_count }}</strong></article>
+  <article class="stat"><span class="muted">Pending uploads</span><strong>{{ pending_count }}</strong></article>
+  <article class="stat"><span class="muted">Registered devices</span><strong>{{ devices|length }}</strong></article>
+</section>
+<section class="panel">
+  <div class="section-heading"><h2>Devices</h2><a class="button secondary" href="/devices">Manage devices</a></div>
+  {% if devices %}
+  <div class="table-wrap"><table><thead><tr><th>Device</th><th>Operating system</th><th>Last seen</th><th>Client</th><th>Status</th></tr></thead><tbody>
+  {% for item in devices %}{% set device = item.device %}<tr><td>{{ device.name }}</td><td>{{ device.os_version }}</td><td>{{ device.last_seen_at or "Never" }}</td><td>{{ device.client_version }}</td><td><span class="pill {% if item.status == 'Online' %}green{% elif item.status == 'Revoked' %}red{% else %}gray{% endif %}">{{ item.status }}</span></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="empty">No desktop has been enrolled yet. Create a pairing token on the Devices page to connect your Windows PC.</p>{% endif %}
+</section>
+<section class="panel">
+  <div class="section-heading"><h2>Recent activity</h2><a href="/timeline">Open timeline →</a></div>
+  {% if events %}<div class="activity-list">{% for event in events %}<div class="activity-row"><span class="timeline-dot"></span><div><strong>{{ event.event_type.replace("_"," ").title() }}</strong><div class="muted small">{{ event.occurred_at }} · {{ event.details }}</div></div></div>{% endfor %}</div>{% else %}<p class="empty">Activity will appear here after your desktop client connects.</p>{% endif %}
+</section>
+{% endblock %}

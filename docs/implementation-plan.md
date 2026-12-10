@@ -1,237 +1,93 @@
-# Implementation Plan
+# Implementation Plan and Delivery Status
 
 ## 1. Approved baseline
 
-This plan implements the approved first release:
-
-| Decision | Baseline |
+| Setting | Decision |
 |---|---|
 | Desktop OS | Windows 10/11 |
 | Capture interval | 20 seconds |
 | Capture mode | All monitors together, one composite image per interval |
-| Cloud retention | 90 days for screenshots, thumbnails, screenshot metadata, and activity timeline events |
+| Cloud retention | 90 days |
 | Image storage | Private S3-compatible object storage |
-| Dashboard access | One private owner account; no public registration or multi-user roles |
-| Desktop behavior | Windows service at boot; interactive agent at user sign-in; offline-first queue |
-| Cloud stack | FastAPI, PostgreSQL, Jinja2, HTMX, Caddy, Docker Compose |
-| Server resource target | Begin with 1–2 vCPU and 2 GB RAM; benchmark before scaling |
+| Dashboard access | One private owner account |
 
-No application code is included in this planning stage.
+## 2. Delivery status
 
-## 2. Delivery principles
+The initial MVP source has been added to the feature branch. Source creation is not the same as successful runtime validation; CI, Windows VM testing, S3 integration testing, and production deployment remain required.
 
-- Build and verify each layer before adding the next.
-- Keep image processing on the Windows client, never on the cloud API upload path.
-- Upload image data directly to S3-compatible storage using short-lived, narrowly scoped presigned URLs.
-- Keep the dashboard and object bucket private.
-- Make all screenshot and event ingestion idempotent.
-- Preserve local queued data until the server confirms successful storage.
-- Keep the Windows service supervisor separate from the interactive desktop capture agent.
-- Use standard, visible Windows service and scheduled-task mechanisms; preserve local administrator stop and uninstall controls.
-- Do not add Redis, Celery, Kubernetes, a separate frontend runtime, or an image-processing worker to the MVP without measured need.
+| Phase | Status | Notes |
+|---|---|---|
+| 0. Architecture | Complete | Approved configuration and specifications committed. |
+| 1. Cloud foundation | Implemented, unverified | FastAPI, SQLAlchemy models, Alembic bootstrap, Docker Compose, Caddy, health endpoints. |
+| 2. Private owner/device identity | Implemented, unverified | One-owner bootstrap CLI, Argon2id password hashing, DB-backed sessions, login throttling, device pairing tokens and revocation. |
+| 3. Screenshot storage | Implemented, unverified | Presigned S3 upload, finalize checks for sizes and checksum metadata, authenticated image URLs, 90-day lifecycle/DB cleanup. |
+| 4. Dashboard | Initial implementation | Login, overview, timeline, gallery, UTC date filters, screenshot deletion, device enrollment, device presence and command history. UX refinements and full end-to-end validation remain. |
+| 5. Windows client | Initial implementation | Composite capture, local encrypted spool, SQLite queue, retry/backoff, tray, boot supervisor and logon tasks. Requires Windows 10/11 VM testing and installer hardening. |
+| 6. Remote management/update | Partial | Pause/resume/restart/stop/disable/enable/revoke commands are scaffolded. Signed update manifest, package verification and rollback are not implemented. |
+| 7. Production readiness | Not started | VPS deployment, S3 provider verification, backup/restore, security review, resource benchmarks and acceptance testing remain. |
 
-## 3. Phased implementation
+## 3. Implemented cloud features
 
-### Phase 0 — Architecture and repository baseline
+- FastAPI application and health/readiness endpoints.
+- SQLAlchemy models for owner, web sessions, devices, pairing tokens, screenshots, events, commands, and audit history.
+- Alembic initial schema bootstrap.
+- One-owner bootstrap command; no public registration route.
+- Argon2id password hashing, DB-backed session tokens, CSRF validation on dashboard actions, and in-process login throttling for the single-worker deployment.
+- Device enrollment with single-use 10-minute pairing token and hashed device credentials.
+- Device heartbeat, event batch ingestion, command polling/acknowledgement.
+- S3 presigned upload/download URLs.
+- Finalize checks for original/thumbnail size and S3 SHA-256 metadata.
+- Private dashboard pages for overview, timeline, gallery, and devices; UTC date filtering, screenshot deletion, device presence and recent command history.
+- 90-day S3 lifecycle policy and daily database cleanup script.
 
-**Status: Complete**
+## 4. Implemented Windows client features
 
-- Record approved configuration and system boundaries.
-- Document data flow, Windows lifecycle, API surface, security controls, retention, and acceptance criteria.
-- Establish the implementation plan and repository documentation.
+- MSS virtual-desktop capture for all monitors as one composite image.
+- Lossless WebP original with PNG fallback; locally generated WebP thumbnail with PNG fallback.
+- Monitor geometry metadata.
+- DPAPI machine-protected Fernet key and encrypted screenshot spool.
+- SQLite queue with retry scheduling and interrupted-upload recovery.
+- Capture and network synchronization in separate threads so slow uploads do not block the capture loop.
+- Oldest-first direct-to-S3 upload and server finalize.
+- Local pause/resume tray controls.
+- Windows service supervisor configured for automatic startup and agent recovery.
+- Per-user scheduled tasks to start the capture agent and tray after sign-in.
+- Boot and console sign-in/sign-out event recording.
+- Local administrator stop/uninstall path retained.
 
-**Exit gate:** Architecture and scope are approved; no unresolved product choice blocks the server foundation.
+## 5. Remaining work before a safe release
 
-### Phase 1 — Cloud foundation
+1. Run CI and resolve all failures.
+2. Add and test a Windows 10/11 build pipeline or provide a reproducible local build.
+3. Validate PyInstaller service registration, scheduled-task identity, DPAPI behavior, tray startup, and lock/unlock detection on a clean Windows VM.
+4. Test mixed monitor resolutions, DPI scales, portrait monitors, negative coordinates, and virtual desktop gaps.
+5. Test 30-minute offline capture, interrupted uploads, duplicate finalize requests, application crash, reboot while offline, and local spool quota behavior.
+6. Test S3 presigned PUT and HEAD metadata behavior against the selected provider.
+7. Add dashboard date/time filters, screenshot deletion UI, and clearer online/offline state.
+8. Implement signed client releases with pinned public key, package signature verification, staged install, health check, and rollback. Keep Update Client disabled until this is complete.
+9. Add robust server-side login throttling if deployment changes from a single API worker.
+10. Deploy to a real VPS, configure HTTPS and private bucket lifecycle rules, test backups and restore, and measure CPU/RAM.
+11. Perform security review before installing on the primary workstation.
 
-**Deliverables**
-- FastAPI application structure and configuration management.
-- PostgreSQL schema, SQLAlchemy models, and Alembic migrations.
-- Health/readiness endpoints.
-- Docker Compose development deployment.
-- Caddy HTTPS/reverse-proxy configuration.
-- Structured logs with secrets and screenshot contents excluded.
-- Basic test and lint configuration.
+## 6. Storage planning
 
-**Acceptance**
-- Application starts reproducibly from documented commands.
-- Database migrations can be applied to an empty database.
-- Health and readiness checks correctly reflect application/database state.
-- Secrets are injected through environment/secrets configuration and are not committed.
+One composite screenshot every 20 seconds produces 180 screenshots/hour.
 
-### Phase 2 — Private account and device identity
+| Capture schedule | Screenshots over 90 days |
+|---|---:|
+| 8 hours/day | 129,600 |
+| 24 hours/day | 388,800 |
 
-**Deliverables**
-- One-time owner-account bootstrap command.
-- Password login/logout and secure server-side sessions.
-- Argon2id password hashing, CSRF protection, login throttling, secure cookie settings.
-- No public registration endpoint.
-- Device registration, per-device credential issuance, rotation, and revocation.
-- Optional TOTP MFA design; enable after core login is stable.
-- Recovery procedure using a controlled server-side CLI, not an unauthenticated public reset flow.
+At an illustrative 500 KB average original size, estimated original storage is 64.8 GB for 8 capture hours/day and 194.4 GB for continuous capture, before thumbnails and provider overhead. These are planning estimates only; measure representative images.
 
-**Acceptance**
-- Exactly one owner account can be provisioned.
-- Anonymous users cannot access dashboard pages, APIs, or screenshots.
-- Revoked device credentials are rejected.
-- Session logout and expiry invalidate access.
-- Passwords and tokens never appear in logs.
+## 7. Deployment prerequisites
 
-### Phase 3 — Screenshot ingestion, S3 storage, and retention
+- Ubuntu LTS VPS with Docker Engine and Compose plugin.
+- DNS name and inbound TCP 80/443 for Caddy TLS.
+- Private S3-compatible bucket accessible from both server and desktop client.
+- Unique database password and application secret.
+- Owner password of at least 14 characters.
+- Bucket lifecycle policy applied to originals/ and thumbnails/.
+- Daily PostgreSQL backup and tested restore procedure.
 
-**Deliverables**
-- S3-compatible storage adapter configured by endpoint, region, bucket, and credentials.
-- Private bucket and separate object prefixes for originals and thumbnails.
-- Prepare-upload API issuing short-lived presigned URLs.
-- Direct client-to-object-storage upload.
-- Idempotent screenshot finalize endpoint with checksum and size validation.
-- Screenshot metadata and monitor-layout schema.
-- Authenticated, short-lived screenshot viewing/download URLs.
-- 90-day object lifecycle rules for originals and thumbnails.
-- Daily lightweight database cleanup for screenshot metadata and activity events at 90 days.
-- Cleanup of abandoned multipart uploads and incomplete temporary objects.
-
-**Acceptance**
-- The API does not proxy or decode full image bodies.
-- Upload retry/finalize retry does not create duplicate records.
-- A screenshot is visible only after successful finalize.
-- Expired or unauthorized object access is denied.
-- Objects and associated activity metadata expire according to the 90-day policy.
-- Manual deletion removes both original and thumbnail and marks/removes metadata consistently.
-
-### Phase 4 — Timeline and dashboard MVP
-
-**Deliverables**
-- Single-owner dashboard layout and login page.
-- Overview: device status, last seen, capture state, pending uploads, recent events.
-- Unified timeline for screenshots, system boot, sign-in, lock/unlock, service/agent lifecycle, network, and remote commands.
-- Screenshot gallery with date/time filters and lazy-loaded thumbnails.
-- Full-size composite screenshot viewer.
-- Device detail and revocation view.
-- Remote command history.
-- User settings for display timezone and retention visibility; capture interval remains the approved 20-second default in the first release.
-
-**Acceptance**
-- Timeline orders by event occurrence time, not upload/receipt time.
-- Offline events appear in their original chronological position after sync.
-- Dashboard does not expose public object URLs.
-- Queries are paginated and indexed.
-- No continuously running high-frequency polling is required.
-
-### Phase 5 — Windows capture agent and offline queue
-
-**Deliverables**
-- Windows 10/11 installer and transparent service registration.
-- Windows service supervisor configured for automatic startup at boot.
-- Interactive capture agent launched at user sign-in through a standard per-user scheduled task/session mechanism.
-- All-monitor virtual-desktop capture as one composite image per 20-second interval.
-- Monitor topology metadata, including display bounds, dimensions, relative positions, and DPI information.
-- Local image encoding and thumbnail generation.
-- SQLite durable queue and encrypted local image spool.
-- DPAPI-protected local key material and restrictive local file ACLs.
-- Network-aware retry with exponential backoff and jitter.
-- Visible tray status and pause control.
-- Boot, sign-in, sign-out, lock/unlock, service, agent, network, capture, and upload event recording.
-- Device heartbeat and sync status.
-
-**Image format decision**
-- Use lossless WebP for original composite screenshots where the installed codec is supported; use PNG as the lossless fallback.
-- Generate smaller WebP thumbnails locally.
-- Benchmark actual multi-monitor captures for readability, output size, and client CPU before release.
-- Keep the original image available; do not rely on the thumbnail for full-resolution viewing.
-
-**Acceptance**
-- The client captures one composite image for all connected monitors every 20 seconds while the user is signed in and the workstation is unlocked.
-- Different resolutions, DPI scales, negative monitor coordinates, and gaps in the virtual desktop are handled correctly.
-- A 30-minute network outage does not stop capture.
-- Reconnection uploads pending screenshots oldest-first without duplicates.
-- Process restart and Windows reboot recover the queue.
-- No local queued image is deleted before server acknowledgement.
-- Disk quota exhaustion produces a visible warning and safe pause, never silent data loss.
-- A reboot performed offline is visible in the dashboard after later synchronization with its original timestamp.
-
-### Phase 6 — Remote management and signed updates
-
-**Deliverables**
-- Device-scoped, expiring, typed, idempotent command queue.
-- Pause/resume capture.
-- Restart interactive agent.
-- Stop capture agent while keeping the supervisor available.
-- Disable/re-enable capture.
-- Device revoke.
-- Signed release manifest and package verification.
-- Staged update, health check, and rollback.
-- Command acknowledgement, error reporting, and audit trail.
-
-**Acceptance**
-- Commands execute only on the intended registered device.
-- Expired, duplicate, malformed, and unknown commands are rejected safely.
-- A stop-capture command leaves the management supervisor available.
-- An update with an invalid signature is rejected.
-- A failed update rolls back to the last healthy version.
-- Arbitrary remote shell execution is not supported.
-
-### Phase 7 — Production deployment and hardening
-
-**Deliverables**
-- Small Ubuntu VPS deployment with Docker Compose and Caddy.
-- External S3-compatible bucket with private access and 90-day lifecycle policy.
-- Daily PostgreSQL backups and a tested restore procedure.
-- Monitoring for API errors, database availability, object-storage errors, device last-seen, queue backlog, disk usage, and backup age.
-- Windows installer signing and release process.
-- End-to-end reliability/security test suite.
-- Resource and storage benchmark report.
-
-**Acceptance**
-- Reproducible deployment from documented configuration.
-- HTTPS enforced.
-- Private bucket and dashboard verified.
-- Backup restoration tested.
-- CPU/RAM measured at idle and during expected upload/query activity.
-- 90-day retention verified in a staging bucket before production enablement.
-
-## 4. Storage capacity planning
-
-At one composite screenshot every 20 seconds:
-
-- 3 screenshots/minute.
-- 180 screenshots/hour.
-- 4,320 screenshots/day if capture ran continuously.
-- 388,800 screenshots per device over 90 days at 24-hour capture.
-- 129,600 screenshots per device over 90 days at an illustrative 8 capture hours/day.
-
-Approximate original-image storage before thumbnails and provider overhead:
-
-| Average original size | 8 hours/day for 90 days | 24 hours/day for 90 days |
-|---:|---:|---:|
-| 250 KB | 32.4 GB | 97.2 GB |
-| 500 KB | 64.8 GB | 194.4 GB |
-| 1 MB | 129.6 GB | 388.8 GB |
-
-These are planning examples, not measured sizes or a promise of actual compression. Multi-monitor resolution, desktop content, and encoding settings determine the real average. The Phase 5 benchmark must measure representative images before finalizing the storage budget. Thumbnails add storage; object lifecycle and database cleanup must be tested together.
-
-## 5. Delivery order and dependencies
-
-1. Cloud foundation.
-2. Single-owner authentication and device identity.
-3. S3 upload/finalize, metadata, and retention.
-4. Dashboard timeline and gallery.
-5. Windows capture agent and offline synchronization.
-6. Remote commands and signed updates.
-7. Installer, deployment, backup, security, and performance hardening.
-
-The dashboard can be developed against simulated device events before the Windows agent is complete. The Windows agent should integrate against a staging API and staging bucket before any production credentials are installed.
-
-## 6. Explicitly out of scope
-
-- Multi-user organizations, roles, and public registration.
-- Linux/macOS clients.
-- Hidden capture, blocking Task Manager, or defeating authorized administrator control.
-- Keylogging, microphone, webcam, or credential collection.
-- AI classification, OCR, productivity scoring, or employee analytics.
-- Arbitrary remote shell commands.
-- High-availability clusters or Kubernetes for the first release.
-
-## 7. Current status
-
-Planning and documentation only. No source code, installer, live server, cloud bucket, or credentials have been created by this plan. Implementation begins only after the planning stage is accepted.
+No production credentials, cloud resources, installer binaries, or production deployment are included in this source branch.

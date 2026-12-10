@@ -50,7 +50,7 @@ Responsibilities:
 
 - Capture all connected monitors together every 20 seconds as one composite virtual-desktop image.
 - Capture only while the user is signed in and the workstation is unlocked.
-- Preserve monitor topology: display bounds, resolution, relative positions, rotation, and DPI information where available.
+- Preserve monitor topology in virtual-desktop pixel coordinates: display bounds, dimensions, and relative positions. Mixed-DPI configurations are part of Windows acceptance testing; the initial metadata does not claim per-monitor DPI values.
 - Handle negative monitor coordinates and gaps in the virtual desktop.
 - Generate a UUID, UTC capture timestamp, monitor metadata, image dimensions, byte size, and SHA-256 digest.
 - Encode the original locally and generate a smaller thumbnail locally.
@@ -76,7 +76,7 @@ A single FastAPI application serves:
 - Signed client release manifest and update metadata.
 - Health and readiness endpoints.
 
-Use server-rendered Jinja2 templates with HTMX for the initial dashboard. This avoids a separate Node/React build, static asset pipeline, and extra runtime service.
+Use server-rendered Jinja2 server-rendered templates and a small same-origin JavaScript enhancement for the initial dashboard. This avoids a separate Node/React build, static asset pipeline, and extra runtime service.
 
 There is no public account-registration endpoint. Provision the single owner account through a controlled server-side bootstrap command. Device enrollment requires a short-lived, single-use pairing token generated for the owner.
 
@@ -114,7 +114,7 @@ The capture implementation must correctly handle mixed resolutions, mixed DPI sc
 5. The API returns a short-lived, narrowly scoped S3-compatible presigned upload URL.
 6. The agent uploads the image directly to object storage.
 7. The agent calls the API finalize endpoint with screenshot ID, object key, size, checksum, and monitor metadata.
-8. The server validates metadata and records the screenshot as available.
+8. The S3-compatible provider validates the signed Content-MD5 header during each PUT. The server checks object sizes and SHA-256 metadata at finalize time, then records the screenshot as available.
 9. The server acknowledges the screenshot ID and checksum.
 10. Only after valid acknowledgement does the agent mark the local row complete and remove the local spool file according to local policy.
 

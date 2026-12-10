@@ -126,6 +126,7 @@ At an illustrative 500 KB average original size, this is approximately 64.8 GB f
 ## 10. Backups and operations
 
 - Back up PostgreSQL daily and test restoration.
+- Database dumps are retained for 30 days and can contain a prior recovery snapshot of metadata that has since expired from the live database; this is a separate disaster-recovery retention class.
 - Apply a tested S3 lifecycle policy for 90-day original/thumbnail expiration.
 - Configure cleanup of abandoned multipart uploads and temporary objects.
 - Ensure manual deletion removes both original and thumbnail objects.

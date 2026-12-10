@@ -1,0 +1,8 @@
+[Unit]
+Description=Team Activity Monitor PostgreSQL backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /opt/team-activity-monitor-cloud/deployment/backup-postgres.sh
