@@ -19,7 +19,10 @@ async def enroll(payload: EnrollRequest, db: AsyncSession = Depends(get_db)):
         DeviceEnrollmentToken.token_hash == digest(payload.pairing_token)
     ))
     now = datetime.now(timezone.utc)
-    if not token_row or token_row.used_at is not None or token_row.expires_at <= now:
+    expires = token_row.expires_at if token_row else now
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if not token_row or token_row.used_at is not None or expires <= now:
         raise HTTPException(status_code=401, detail="Pairing token is invalid or expired")
     existing = await db.scalar(select(Device).where(Device.install_id == payload.install_id))
     if existing:
