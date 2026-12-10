@@ -2,7 +2,7 @@
 
 ## Stack
 
-Python 3.12, FastAPI, SQLAlchemy async, PostgreSQL, Alembic, Jinja2/HTMX, and private S3-compatible object storage.
+Python 3.12, FastAPI, SQLAlchemy async, PostgreSQL, Alembic, Jinja2 server-rendered HTML, and private S3-compatible object storage.
 
 ## Local development
 
