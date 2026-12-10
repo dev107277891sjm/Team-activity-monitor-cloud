@@ -115,6 +115,11 @@ if os.name == "nt":
                         f"{base}/api/v1/devices/{config['device_id']}/heartbeat",
                         headers=headers,
                     )
+                    if heartbeat.status_code == 401:
+                        set_state("remote_capture_enabled", "0")
+                        add_event("device_revoked", {"source": "server_authorization"})
+                        log.error("Device authorization was rejected; remote capture has been disabled.")
+                        return
                     heartbeat.raise_for_status()
                     remote_state = heartbeat.json().get("capture_enabled", True)
                     set_state("remote_capture_enabled", "1" if remote_state else "0")
