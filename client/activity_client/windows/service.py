@@ -169,7 +169,8 @@ if os.name == "nt":
             boot_id = str(int(psutil.boot_time()))
             previous = get_state("boot_id", "")
             if previous != boot_id:
-                add_event("system_boot", {"boot_id": boot_id})
+                boot_time = datetime.fromtimestamp(psutil.boot_time(), timezone.utc)
+                add_event("system_boot", {"boot_id": boot_id}, occurred_at=boot_time)
                 set_state("boot_id", boot_id)
             add_event("service_started", {"version": "0.1.0"})
             next_poll = 0.0
