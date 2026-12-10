@@ -1,7 +1,6 @@
 import json
 import sqlite3
 from datetime import datetime, timezone
-from pathlib import Path
 from activity_client.paths import database_path
 
 
@@ -24,7 +23,7 @@ def init_db() -> None:
           width INTEGER NOT NULL, height INTEGER NOT NULL, monitor_layout TEXT NOT NULL,
           content_type TEXT NOT NULL, thumbnail_content_type TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
-          created_at TEXT NOT NULL
+          next_retry_at TEXT, created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS ix_queue_status_time ON screenshot_queue(status, captured_at);
         CREATE TABLE IF NOT EXISTS activity_events (
@@ -40,6 +39,9 @@ def init_db() -> None:
           received_at TEXT NOT NULL, processed INTEGER NOT NULL DEFAULT 0
         );
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(screenshot_queue)")}
+        if "next_retry_at" not in columns:
+            db.execute("ALTER TABLE screenshot_queue ADD COLUMN next_retry_at TEXT")
         db.commit()
 
 
