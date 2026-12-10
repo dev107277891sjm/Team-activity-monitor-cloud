@@ -71,3 +71,10 @@ def set_state(key: str, value: str) -> None:
         db.execute("INSERT INTO client_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                    (key, value))
         db.commit()
+
+def wake_pending_uploads() -> None:
+    with connect() as db:
+        db.execute(
+            "UPDATE screenshot_queue SET next_retry_at=NULL WHERE status='retry_wait'"
+        )
+        db.commit()
