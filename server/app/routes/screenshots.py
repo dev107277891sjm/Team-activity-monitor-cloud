@@ -21,6 +21,8 @@ def aware(value: datetime) -> datetime:
 async def prepare_upload(payload: PrepareUploadRequest,
                          device: Device = Depends(current_device),
                          db: AsyncSession = Depends(get_db)):
+    if not device.capture_enabled:
+        raise HTTPException(status_code=403, detail="Screenshot capture is disabled for this device")
     if payload.file_size > settings.max_screenshot_bytes or payload.thumbnail_size > 5_000_000:
         raise HTTPException(status_code=413, detail="Image exceeds configured size limit")
     if payload.content_type not in {"image/webp", "image/png"}:
