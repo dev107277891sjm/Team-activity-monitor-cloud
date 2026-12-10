@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 from app.db import get_db
 from app.models import (
     OwnerAccount, Device, Screenshot, ActivityEvent, DeviceCommand,
@@ -122,8 +123,8 @@ async def delete_screenshot_from_dashboard(
     row = await db.get(Screenshot, screenshot_id)
     if row:
         storage = get_storage()
-        storage.delete(row.original_key)
-        storage.delete(row.thumbnail_key)
+        await run_in_threadpool(storage.delete, row.original_key)
+        await run_in_threadpool(storage.delete, row.thumbnail_key)
         db.add(AuditEvent(id=str(uuid.uuid4()), action="screenshot_deleted", target_id=screenshot_id))
         await db.delete(row)
         await db.commit()
