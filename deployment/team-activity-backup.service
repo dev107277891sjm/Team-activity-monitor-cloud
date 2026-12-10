@@ -5,4 +5,4 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/opt/team-activity-monitor-cloud/deployment/backup-postgres.sh
+ExecStart=/usr/bin/bash /opt/team-activity-monitor-cloud/deployment/backup-postgres.sh
