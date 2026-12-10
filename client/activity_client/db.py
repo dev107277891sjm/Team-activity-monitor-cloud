@@ -47,10 +47,13 @@ def init_db() -> None:
         db.commit()
 
 
-def add_event(event_type: str, details: dict | None = None, event_id: str | None = None) -> str:
+def add_event(
+    event_type: str, details: dict | None = None, event_id: str | None = None,
+    occurred_at: datetime | None = None,
+) -> str:
     import uuid
     event_id = event_id or str(uuid.uuid4())
-    now = datetime.now(timezone.utc).isoformat()
+    now = (occurred_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
     with connect() as db:
         db.execute(
             "INSERT OR IGNORE INTO activity_events(id,event_type,occurred_at,details) VALUES(?,?,?,?)",
