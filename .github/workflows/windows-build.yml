@@ -34,7 +34,7 @@ jobs:
         working-directory: client
         run: |
           python -c "import activity_client.agent; import activity_client.tray; import activity_client.windows.service; print('Windows client imports OK')"
-          .\\dist\\TeamActivityAgent.exe --help
+          ./dist/TeamActivityAgent.exe --help
       - name: Assemble installable release package
         shell: pwsh
         run: |
