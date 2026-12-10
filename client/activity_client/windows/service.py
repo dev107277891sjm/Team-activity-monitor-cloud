@@ -61,7 +61,8 @@ if os.name == "nt":
         def _ensure_agent(self):
             if self._active_console_session() is None:
                 return
-            if get_state("capture_enabled", "1") != "1":
+            if (get_state("capture_enabled", "1") != "1"
+                    or get_state("remote_capture_enabled", "1") != "1"):
                 return
             heartbeat = get_state("agent_heartbeat", "")
             stale = True
@@ -86,6 +87,8 @@ if os.name == "nt":
                         headers=headers,
                     )
                     heartbeat.raise_for_status()
+                    remote_state = heartbeat.json().get("capture_enabled", True)
+                    set_state("remote_capture_enabled", "1" if remote_state else "0")
                     response = client.get(
                         f"{base}/api/v1/devices/{config['device_id']}/commands/next",
                         headers=headers,
@@ -102,11 +105,11 @@ if os.name == "nt":
 
         def _apply_command(self, command_type):
             if command_type in {"pause_capture", "stop_capture", "disable_client"}:
-                set_state("capture_enabled", "0")
+                set_state("remote_capture_enabled", "0")
                 add_event("capture_paused", {"source": "remote_command", "command": command_type})
                 return "completed", "Capture paused by dashboard command."
             if command_type in {"resume_capture", "enable_client"}:
-                set_state("capture_enabled", "1")
+                set_state("remote_capture_enabled", "1")
                 add_event("capture_resumed", {"source": "remote_command", "command": command_type})
                 self._run_agent_task()
                 return "completed", "Capture enabled."
