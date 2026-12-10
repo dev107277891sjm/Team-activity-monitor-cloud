@@ -70,3 +70,29 @@ def new_session_values():
     csrf = secrets.token_urlsafe(32)
     expires = datetime.now(timezone.utc) + timedelta(hours=settings.session_ttl_hours)
     return token, csrf, expires
+
+# Single-process login throttling is appropriate for the one-worker personal deployment.
+# If the API is scaled to multiple workers, move this counter to a shared store.
+import time
+from collections import defaultdict, deque
+
+_login_attempts: dict[str, deque[float]] = defaultdict(deque)
+_LOGIN_WINDOW_SECONDS = 900
+_LOGIN_MAX_FAILURES = 8
+
+
+def check_login_allowed(client_key: str) -> None:
+    now = time.monotonic()
+    attempts = _login_attempts[client_key]
+    while attempts and now - attempts[0] > _LOGIN_WINDOW_SECONDS:
+        attempts.popleft()
+    if len(attempts) >= _LOGIN_MAX_FAILURES:
+        raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
+
+
+def record_login_failure(client_key: str) -> None:
+    _login_attempts[client_key].append(time.monotonic())
+
+
+def clear_login_failures(client_key: str) -> None:
+    _login_attempts.pop(client_key, None)
