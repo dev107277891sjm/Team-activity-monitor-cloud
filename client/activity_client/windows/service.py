@@ -53,7 +53,14 @@ if os.name == "nt":
             else:
                 log.info("Agent task start deferred: %s", (result.stderr or result.stdout)[:300])
 
+        def _active_console_session(self):
+            import ctypes
+            session_id = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId()
+            return None if session_id == 0xFFFFFFFF else str(session_id)
+
         def _ensure_agent(self):
+            if self._active_console_session() is None:
+                return
             if get_state("capture_enabled", "1") != "1":
                 return
             heartbeat = get_state("agent_heartbeat", "")
@@ -122,7 +129,17 @@ if os.name == "nt":
             add_event("service_started", {"version": "0.1.0"})
             next_poll = 0.0
             next_agent_check = 0.0
+            last_session = get_state("active_session_id", "")
             while self.running:
+                active_session = self._active_console_session()
+                if active_session is None and last_session:
+                    add_event("user_logoff", {"session_id": last_session})
+                    set_state("active_session_id", "")
+                    last_session = ""
+                elif active_session is not None and active_session != last_session:
+                    add_event("user_logon", {"session_id": active_session})
+                    set_state("active_session_id", active_session)
+                    last_session = active_session
                 now = time.monotonic()
                 if now >= next_agent_check:
                     self._ensure_agent()
