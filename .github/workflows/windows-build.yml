@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: ["main", "feat/**"]
+    branches: ["main"]
     paths:
       - "client/**"
       - ".github/workflows/windows-build.yml"
