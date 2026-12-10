@@ -1,32 +1,52 @@
 # Product Requirements and Acceptance Criteria
 
-## 1. Scope
+## 1. Scope and approved configuration
 
-The first release is a private, single-owner work activity system. It captures screenshots from the owner's Windows desktop, queues data offline, synchronizes to the cloud, and displays the history through a password-protected web dashboard.
+The first release is a private, single-owner Work Activity System. It captures the owner's Windows desktop, queues data offline, synchronizes to cloud storage, and displays the history through a password-protected dashboard.
 
-Initial desktop target: Windows 10/11. Cross-platform support is a later extension.
+| Setting | Approved value |
+|---|---|
+| Desktop OS | Windows 10/11 |
+| Screenshot interval | 20 seconds |
+| Capture mode | All monitors together as one composite image |
+| Cloud retention | 90 days |
+| Image storage | Private S3-compatible object storage |
+| Dashboard access | One private owner account only |
+
+Cross-platform desktop support, multi-user accounts, and public registration are out of scope for the first release.
 
 ## 2. Desktop client requirements
 
 ### Capture
 
-- Default interval: 20 seconds.
-- Support a configurable interval.
-- Support all monitors together, each monitor separately, or primary monitor only.
+- Capture one composite image of the complete Windows virtual desktop every 20 seconds.
+- Include all connected monitors in one screenshot record per interval.
+- Preserve monitor geometry, resolution, relative positions, rotation, and DPI metadata where available.
+- Handle mixed resolutions, mixed DPI scales, portrait displays, negative monitor coordinates, and gaps in the virtual desktop.
 - Preserve original capture timestamps in UTC.
-- Store screenshot UUID, checksum, dimensions, monitor metadata, and byte size.
-- Generate a thumbnail locally.
-- Do not capture the Windows lock screen; pause capture while the workstation is locked.
+- Store screenshot UUID, checksum, dimensions, byte size, and monitor-layout metadata.
+- Generate a smaller thumbnail locally.
+- Capture only while the user is signed in and the workstation is unlocked.
+- Pause capture when Windows is locked or the user signs out.
 - Provide a visible capture indicator and a local pause control.
-- Do not collect keyboard input, microphone, webcam, or unrelated sensor data.
+- Do not collect keyboard input, microphone, webcam, credentials, or unrelated sensor data.
+
+### Image format and processing
+
+- Prefer lossless WebP for original composite screenshots where the installed codec is supported.
+- Use PNG as the lossless fallback.
+- Generate WebP thumbnails locally.
+- Benchmark representative multi-monitor captures for readability, size, and client CPU before release.
+- Preserve the original for full-resolution viewing; gallery thumbnails must not replace originals.
+- Do not decode, resize, or recompress original images on the cloud API upload path.
 
 ### Offline-first storage
 
 - Persist the image locally before network activity.
 - Use SQLite for the durable queue and an encrypted local spool for image files.
-- Continue capture during internet loss.
+- Continue capture during internet loss while the user is signed in and the workstation is unlocked.
 - Retry upload with exponential backoff and jitter.
-- Resume pending uploads after application crash, service restart, or Windows reboot.
+- Resume pending uploads after agent crash, service restart, or Windows reboot.
 - Upload oldest pending items first.
 - Use stable screenshot UUIDs and idempotent finalize requests.
 - Delete a local image only after server confirmation.
@@ -35,14 +55,14 @@ Initial desktop target: Windows 10/11. Cross-platform support is a later extensi
 ### Startup and process lifecycle
 
 - Install a Windows service configured for automatic startup at boot.
-- Start the interactive capture agent after user sign-in.
+- Start the interactive capture agent after user sign-in using a standard per-user logon/session mechanism.
 - The service records boot and session events, manages the agent, and receives remote commands.
 - Restart the capture agent after unexpected crash or termination using standard service-supervisor recovery.
 - The tray UI has no ordinary Exit option.
 - The client remains visible and documented; do not hide it or interfere with Task Manager.
 - The local Windows administrator must retain an emergency stop, disable, and uninstall path.
 - On user sign-out or workstation lock, pause capture and record the corresponding event.
-- On next sign-in, resume according to the saved policy.
+- On next sign-in/unlock, resume according to the saved policy.
 
 ### Remote management
 
@@ -53,8 +73,9 @@ Initial desktop target: Windows 10/11. Cross-platform support is a later extensi
 - Install signed client updates with rollback.
 - Revoke a device.
 - Record every command, actor, request time, expiry, result, and acknowledgement.
-- Commands must be authenticated, validated, idempotent, and expire.
+- Commands must be authenticated, validated, idempotent, device-scoped, and expiring.
 - Do not support arbitrary remote shell execution.
+- A full management-service stop cannot receive remote commands; the dashboard must distinguish it from stopping capture.
 
 ## 3. Timeline requirements
 
@@ -67,35 +88,66 @@ The dashboard timeline must include:
 - Capture agent start/restart.
 - Capture started/paused/resumed.
 - Network offline/online.
-- Screenshot capture/upload.
+- Screenshot captured/uploaded.
 - Client update.
 - Remote management commands and device revocation.
 
 Every event stores `occurred_at` and `received_at`. The UI orders by `occurred_at`. Events created offline must appear at their original time after synchronization.
 
-A boot event should be generated by comparing the current boot-session identifier with the last locally stored identifier. A shutdown event is best-effort only; the system must not depend on receiving a clean shutdown notification to detect the next reboot.
+A boot event is generated by comparing the current Windows boot-session identifier/boot time with the last locally stored identifier. A shutdown event is best-effort only; the system must not depend on a clean shutdown notification to detect the next reboot.
 
-## 4. Cloud and dashboard requirements
+## 4. Cloud retention and storage requirements
 
-- Password-protected dashboard; no anonymous screenshot or device access.
-- Secure password hashing with Argon2id.
+The cloud retention period is 90 days for:
+
+- Original composite screenshots.
+- Screenshot thumbnails.
+- Screenshot metadata.
+- Activity timeline events.
+- Command and operational audit history.
+
+Requirements:
+
+- Configure S3-compatible lifecycle expiration for original and thumbnail object prefixes at 90 days.
+- Run a daily lightweight database maintenance job to delete corresponding expired screenshot metadata, timeline events, and operational audit records.
+- Test object expiration and metadata cleanup together in staging.
+- Manual deletion must remove both original and thumbnail objects and their metadata.
+- Keep account configuration and device registration records until the owner explicitly deletes them.
+- Do not apply cloud expiration to unacknowledged local queue items.
+- Clean up abandoned multipart uploads and temporary objects.
+
+### Capacity planning
+
+One composite capture every 20 seconds produces 180 screenshots/hour. That is 129,600 screenshots over 90 days at an illustrative 8 capture hours/day, or 388,800 at continuous 24-hour capture.
+
+At a 500 KB average original size, approximate original storage is 64.8 GB at 8 hours/day or 194.4 GB at 24 hours/day, before thumbnails and provider overhead. Actual size depends on monitor resolution, display content, and lossless encoding. Measure representative captures before final storage-budget approval.
+
+## 5. Private dashboard and account requirements
+
+- One owner account only.
+- No public user registration endpoint.
+- Provision the owner account through a controlled server-side bootstrap command.
+- Use Argon2id password hashing.
 - HTTPS for all client and browser communication.
 - Secure, HttpOnly, SameSite session cookies.
+- CSRF protection for state-changing browser requests.
 - Login rate limiting and session expiration.
-- Optional MFA.
-- Per-device credentials and device revocation.
-- Screenshot gallery with date, time, and device filters.
-- Full-size screenshot viewer and authenticated download.
-- Timeline with distinct event markers.
+- Optional TOTP MFA.
+- Provide a controlled server-side account recovery/reset procedure.
+- Per-device credentials, short-lived enrollment tokens, and device revocation.
+- Screenshot gallery with date/time filters.
+- Full-size composite screenshot viewer and authenticated download.
+- Timeline with distinct system-event markers.
 - Device health, last-seen, client version, and pending sync status.
 - Remote management command history.
-- Screenshot retention and deletion controls.
+- Retention visibility and manual screenshot deletion.
 - Audit trail for sensitive dashboard actions.
+- No user-management, organization, or role-management interface.
 
-## 5. Server efficiency requirements
+## 6. Server efficiency requirements
 
-- API must not decode or recompress original screenshots on upload.
-- Client generates thumbnails before upload.
+- API must not proxy, decode, or recompress original screenshots.
+- Client generates original encoding and thumbnails before upload.
 - Use direct, short-lived object-storage upload URLs.
 - Use async I/O and bounded database connection pooling.
 - Use server-rendered templates and HTMX for the first release.
@@ -103,31 +155,40 @@ A boot event should be generated by comparing the current boot-session identifie
 - No continuous WebSocket connection is required.
 - Heartbeats should be infrequent; command polling should be lightweight.
 - Paginate screenshot queries and lazy-load images.
+- Use S3 lifecycle rules for object expiration and a daily lightweight job for database cleanup.
 - Measure idle and upload-period CPU/RAM during acceptance testing.
 
-## 6. Reliability and security acceptance tests
+## 7. Reliability and security acceptance tests
 
-1. Disconnect the network for at least 30 minutes: screenshots continue to queue locally.
-2. Restore the network: all queued screenshots upload in order without duplicates.
-3. Kill the capture agent unexpectedly: the supervisor restarts it and records the event.
-4. Reboot Windows while offline: boot and sign-in events synchronize later with correct original timestamps.
-5. Interrupt an upload: retry completes without a duplicate screenshot.
-6. Restart the desktop app during pending uploads: the queue recovers.
-7. Fill the local spool to its configured quota: the app warns and pauses safely without deleting queued data.
-8. Send a remote pause command: capture stops and the management service remains reachable.
-9. Send a remote resume command: capture resumes after acknowledgement.
-10. Install an invalid or unsigned update: it is rejected.
-11. Revoke a device: its subsequent API requests are denied.
-12. Attempt to open the dashboard without authentication: access is denied.
-13. Attempt to fetch a screenshot using an expired or unauthorized URL: access is denied.
-14. Verify that local administrators can stop or uninstall the software using standard Windows controls.
+1. Capture one composite image containing all connected monitors every 20 seconds while signed in and unlocked.
+2. Verify mixed resolutions, DPI scales, portrait monitors, negative coordinates, and gaps in the virtual desktop.
+3. Lock Windows: capture pauses and a lock event is recorded.
+4. Unlock Windows: capture resumes according to policy.
+5. Disconnect the network for at least 30 minutes: screenshots continue to queue locally.
+6. Restore the network: queued screenshots upload oldest-first without duplicates.
+7. Kill the capture agent unexpectedly: the supervisor restarts it and records the event.
+8. Reboot Windows while offline: boot and sign-in events synchronize later with correct original timestamps.
+9. Interrupt an upload: retry completes without a duplicate screenshot.
+10. Restart the agent during pending uploads: the queue recovers.
+11. Fill the local spool to its configured quota: the app warns and pauses safely without deleting queued data.
+12. Send a remote pause command: capture stops and the management service remains reachable.
+13. Send a remote resume command: capture resumes after acknowledgement.
+14. Install an invalid or unsigned update: it is rejected.
+15. Revoke a device: its subsequent API requests are denied.
+16. Attempt dashboard access without authentication: access is denied.
+17. Attempt to fetch a screenshot using an expired or unauthorized URL: access is denied.
+18. Verify no second owner account can be registered through a public endpoint.
+19. Verify original objects, thumbnails, screenshot metadata, and timeline events expire at 90 days in staging.
+20. Verify local administrators can stop or uninstall the software using standard Windows controls.
 
-## 7. Out of scope for the first release
+## 8. Out of scope for the first release
 
+- Multi-user organizations, roles, and public registration.
 - Employee surveillance or hidden monitoring.
 - Blocking Task Manager or preventing an authorized administrator from stopping software.
 - Keylogging, audio recording, webcam recording, or credential capture.
 - OCR, AI activity classification, productivity scoring, or application usage analytics.
-- Multi-tenant organization management.
+- Arbitrary remote shell execution.
 - Native mobile applications.
 - Linux/macOS desktop agents.
+- High-availability clusters and Kubernetes.
