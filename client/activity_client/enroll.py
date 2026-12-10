@@ -1,4 +1,5 @@
 import getpass
+import platform
 from activity_client.config import enroll
 
 
