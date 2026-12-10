@@ -60,12 +60,14 @@ def sync_once() -> int:
                     targets["original_upload_url"], content=original,
                     headers={"Content-Type": row["content_type"], "x-amz-meta-sha256": row["sha256"],
                              "Content-MD5": payload["content_md5"]},
+                    timeout=httpx.Timeout(600, connect=10),
                 ).raise_for_status()
                 client.put(
                     targets["thumbnail_upload_url"], content=thumbnail,
                     headers={"Content-Type": row["thumbnail_content_type"],
                              "x-amz-meta-sha256": row["thumbnail_sha256"],
                              "Content-MD5": payload["thumbnail_content_md5"]},
+                    timeout=httpx.Timeout(600, connect=10),
                 ).raise_for_status()
                 finalized = client.post(
                     config["api_base_url"] + f"/api/v1/screenshots/{row['id']}/finalize",
