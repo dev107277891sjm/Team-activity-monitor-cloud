@@ -114,7 +114,7 @@ The capture implementation must correctly handle mixed resolutions, mixed DPI sc
 5. The API returns a short-lived, narrowly scoped S3-compatible presigned upload URL.
 6. The agent uploads the image directly to object storage.
 7. The agent calls the API finalize endpoint with screenshot ID, object key, size, checksum, and monitor metadata.
-8. The server validates metadata and records the screenshot as available.
+8. The S3-compatible provider validates the signed Content-MD5 header during each PUT. The server checks object sizes and SHA-256 metadata at finalize time, then records the screenshot as available.
 9. The server acknowledges the screenshot ID and checksum.
 10. Only after valid acknowledgement does the agent mark the local row complete and remove the local spool file according to local policy.
 
