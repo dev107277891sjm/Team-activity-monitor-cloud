@@ -20,7 +20,7 @@ Python 3.12, FastAPI, SQLAlchemy async, PostgreSQL, Alembic, Jinja2/HTMX, and pr
 
 5. Create the single owner account:
 
-   python scripts/bootstrap_owner.py --email you@example.com --password 'use-a-long-unique-password'
+   python scripts/bootstrap_owner.py --email you@example.com\n\n   The command prompts for the password twice so it is not placed in shell history or process arguments.
 
 6. Start the API from the server directory:
 
