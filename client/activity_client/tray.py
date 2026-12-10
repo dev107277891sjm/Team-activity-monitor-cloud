@@ -1,10 +1,9 @@
 import sys
 import webbrowser
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
-from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QStyle
-from PySide6.QtCore import QTimer
 from datetime import datetime, timezone
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QStyle
+from PySide6.QtGui import QAction
+from PySide6.QtCore import QTimer
 from activity_client.config import load_config
 from activity_client.db import init_db, get_state, set_state, connect
 
@@ -46,21 +45,10 @@ def main():
     tray.setContextMenu(menu)
     tray.show()
 
-    def refresh():
-        set_state("tray_heartbeat", datetime.now(timezone.utc).isoformat())
-        enabled = (
-            get_state("capture_enabled", "1") == "1"
-            and get_state("remote_capture_enabled", "1") == "1"
-        )
-        pending = pending_count()
-        status.setText(f"Status: {'Capturing' if enabled else 'Paused'} · {pending} queued")
-        tray.setToolTip(f"Team Activity Monitor — {'Capturing' if enabled else 'Paused'} · {pending} queued")
-        pause.setEnabled(enabled)
-        resume.setEnabled(not enabled)
-
     last_network_state = {"value": None}
 
     def refresh():
+        set_state("tray_heartbeat", datetime.now(timezone.utc).isoformat())
         network = get_state("network_state", "unknown")
         if network != last_network_state["value"]:
             if network == "offline":
