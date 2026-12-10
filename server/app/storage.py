@@ -23,12 +23,12 @@ class ObjectStorage:
         )
         self.bucket = settings.s3_bucket
 
-    def presign_put(self, key: str, content_type: str, sha256: str) -> str:
+    def presign_put(self, key: str, content_type: str, sha256: str, content_md5: str) -> str:
         return self.client.generate_presigned_url(
             "put_object",
             Params={
                 "Bucket": self.bucket, "Key": key, "ContentType": content_type,
-                "Metadata": {"sha256": sha256},
+                "Metadata": {"sha256": sha256}, "ContentMD5": content_md5,
             },
             ExpiresIn=settings.presigned_url_ttl_seconds,
         )
