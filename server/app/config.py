@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     s3_secret_access_key: str = ""
     s3_addressing_style: str = "path"
     presigned_url_ttl_seconds: int = 300
-    max_screenshot_bytes: int = 30_000_000
+    max_screenshot_bytes: int = 100_000_000
     device_poll_seconds: int = 45
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
