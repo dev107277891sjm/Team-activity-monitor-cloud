@@ -33,7 +33,10 @@ def capture_loop(interval: int, spool_limit: int) -> None:
             if locked != last_locked:
                 add_event("workstation_locked" if locked else "workstation_unlocked", {})
                 last_locked = locked
-            enabled = get_state("capture_enabled", "1") == "1"
+            enabled = (
+                get_state("capture_enabled", "1") == "1"
+                and get_state("remote_capture_enabled", "1") == "1"
+            )
             if enabled and not locked:
                 if spool_bytes() >= spool_limit:
                     if get_state("capture_enabled", "1") == "1":
