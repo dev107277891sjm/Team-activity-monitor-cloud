@@ -50,7 +50,7 @@ Responsibilities:
 
 - Capture all connected monitors together every 20 seconds as one composite virtual-desktop image.
 - Capture only while the user is signed in and the workstation is unlocked.
-- Preserve monitor topology: display bounds, resolution, relative positions, rotation, and DPI information where available.
+- Preserve monitor topology in virtual-desktop pixel coordinates: display bounds, dimensions, and relative positions. Mixed-DPI configurations are part of Windows acceptance testing; the initial metadata does not claim per-monitor DPI values.
 - Handle negative monitor coordinates and gaps in the virtual desktop.
 - Generate a UUID, UTC capture timestamp, monitor metadata, image dimensions, byte size, and SHA-256 digest.
 - Encode the original locally and generate a smaller thumbnail locally.
