@@ -21,7 +21,7 @@
 
 8. Create the owner account:
 
-   docker compose exec api python scripts/bootstrap_owner.py --email you@example.com --password 'a-long-unique-password'
+   docker compose exec api python scripts/bootstrap_owner.py --email you@example.com\n\nThe command prompts for the password interactively.
 
 9. Visit https://YOUR_DOMAIN/login and sign in.
 10. Open Devices and create a one-time pairing token for the Windows client.
