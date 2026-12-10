@@ -1,5 +1,5 @@
 import json
-import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import httpx
 from activity_client.config import load_config
@@ -16,15 +16,24 @@ def sync_once() -> int:
     config = load_config()
     uploaded = 0
     key = load_or_create_fernet_key(data_root() / "spool.key.dpapi")
-    with httpx.Client(timeout=httpx.Timeout(30, connect=10)) as client:
+    now = datetime.now(timezone.utc).isoformat()
+    with httpx.Client(timeout=httpx.Timeout(45, connect=10)) as client:
         with connect() as db:
             rows = db.execute(
-                "SELECT * FROM screenshot_queue WHERE status IN ('pending','retry_wait') ORDER BY captured_at LIMIT 25"
+                """SELECT * FROM screenshot_queue
+                   WHERE status IN ('pending','retry_wait')
+                     AND (next_retry_at IS NULL OR next_retry_at <= ?)
+                   ORDER BY captured_at LIMIT 25""",
+                (now,),
             ).fetchall()
         for row in rows:
+            attempt = int(row["attempts"]) + 1
             try:
                 with connect() as db:
-                    db.execute("UPDATE screenshot_queue SET status='uploading',attempts=attempts+1 WHERE id=?", (row["id"],))
+                    db.execute(
+                        "UPDATE screenshot_queue SET status='uploading',attempts=? WHERE id=?",
+                        (attempt, row["id"]),
+                    )
                     db.commit()
                 original = decrypt_bytes(Path(row["original_path"]).read_bytes(), key)
                 thumbnail = decrypt_bytes(Path(row["thumbnail_path"]).read_bytes(), key)
@@ -43,10 +52,15 @@ def sync_once() -> int:
                 )
                 prepared.raise_for_status()
                 targets = prepared.json()
-                client.put(targets["original_upload_url"], content=original,
-                           headers={"Content-Type": row["content_type"]}).raise_for_status()
-                client.put(targets["thumbnail_upload_url"], content=thumbnail,
-                           headers={"Content-Type": row["thumbnail_content_type"]}).raise_for_status()
+                client.put(
+                    targets["original_upload_url"], content=original,
+                    headers={"Content-Type": row["content_type"], "x-amz-meta-sha256": row["sha256"]},
+                ).raise_for_status()
+                client.put(
+                    targets["thumbnail_upload_url"], content=thumbnail,
+                    headers={"Content-Type": row["thumbnail_content_type"],
+                             "x-amz-meta-sha256": row["thumbnail_sha256"]},
+                ).raise_for_status()
                 finalized = client.post(
                     config["api_base_url"] + f"/api/v1/screenshots/{row['id']}/finalize",
                     headers=headers(config),
@@ -60,10 +74,17 @@ def sync_once() -> int:
                 Path(row["thumbnail_path"]).unlink(missing_ok=True)
                 add_event("screenshot_uploaded", {"screenshot_id": row["id"]})
                 uploaded += 1
-            except Exception:
+            except Exception as exc:
+                delay = [5, 10, 30, 60, 300, 900][min(attempt - 1, 5)]
+                retry_at = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat()
                 with connect() as db:
-                    db.execute("UPDATE screenshot_queue SET status='retry_wait' WHERE id=?", (row["id"],))
+                    db.execute(
+                        "UPDATE screenshot_queue SET status='retry_wait',next_retry_at=? WHERE id=?",
+                        (retry_at, row["id"]),
+                    )
                     db.commit()
+                add_event("screenshot_upload_retry", {"screenshot_id": row["id"], "attempt": attempt,
+                                                       "retry_after_seconds": delay, "error": str(exc)[:160]})
                 continue
 
         with connect() as db:
