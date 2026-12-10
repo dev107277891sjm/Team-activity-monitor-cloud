@@ -53,6 +53,30 @@ if os.name == "nt":
             else:
                 log.info("Agent task start deferred: %s", (result.stderr or result.stdout)[:300])
 
+        def _run_tray_task(self):
+            result = subprocess.run(
+                ["schtasks.exe", "/Run", "/TN", "TeamActivityMonitorTray"],
+                capture_output=True, text=True, timeout=20,
+            )
+            if result.returncode != 0:
+                log.info("Tray task start deferred: %s", (result.stderr or result.stdout)[:300])
+
+        def _ensure_tray(self):
+            if self._active_console_session() is None:
+                return
+            heartbeat = get_state("tray_heartbeat", "")
+            stale = True
+            if heartbeat:
+                try:
+                    stamp = datetime.fromisoformat(heartbeat)
+                    if stamp.tzinfo is None:
+                        stamp = stamp.replace(tzinfo=timezone.utc)
+                    stale = (datetime.now(timezone.utc) - stamp).total_seconds() > 90
+                except ValueError:
+                    stale = True
+            if stale:
+                self._run_tray_task()
+
         def _active_console_session(self):
             import ctypes
             session_id = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId()
@@ -146,6 +170,7 @@ if os.name == "nt":
                 now = time.monotonic()
                 if now >= next_agent_check:
                     self._ensure_agent()
+                    self._ensure_tray()
                     next_agent_check = now + 20
                 if now >= next_poll:
                     self._poll_commands(config)
