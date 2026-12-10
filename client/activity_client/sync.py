@@ -42,8 +42,8 @@ def sync_once() -> int:
                 payload = {
                     "screenshot_id": row["id"], "captured_at": row["captured_at"],
                     "sha256": row["sha256"], "thumbnail_sha256": row["thumbnail_sha256"],
-                    "content_md5": base64.b64encode(hashlib.md5(original).digest()).decode("ascii"),
-                    "thumbnail_content_md5": base64.b64encode(hashlib.md5(thumbnail).digest()).decode("ascii"),
+                    "content_md5": base64.b64encode(hashlib.md5(original, usedforsecurity=False).digest()).decode("ascii"),
+                    "thumbnail_content_md5": base64.b64encode(hashlib.md5(thumbnail, usedforsecurity=False).digest()).decode("ascii"),
                     "file_size": row["file_size"], "thumbnail_size": row["thumbnail_size"],
                     "width": row["width"], "height": row["height"],
                     "monitor_layout": json.loads(row["monitor_layout"]),
