@@ -15,6 +15,8 @@ class PrepareUploadRequest(BaseModel):
     captured_at: datetime
     sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
     thumbnail_sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
+    content_md5: str = Field(pattern=r"^[A-Za-z0-9+/]{22}==$")
+    thumbnail_content_md5: str = Field(pattern=r"^[A-Za-z0-9+/]{22}==$")
     file_size: int = Field(gt=0)
     thumbnail_size: int = Field(gt=0)
     width: int = Field(gt=0)
