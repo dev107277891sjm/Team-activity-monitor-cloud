@@ -5,7 +5,7 @@
 - Ubuntu LTS VPS with Docker Engine and Docker Compose plugin.
 - A DNS name pointed at the VPS; TCP ports 80 and 443 reachable for Caddy certificate issuance.
 - A private S3-compatible bucket and access key restricted to the bucket/prefixes used by this application.
-- S3 endpoint reachable from both the VPS and the Windows PC for presigned uploads.
+- S3 endpoint reachable from both the VPS and the Windows PC for presigned uploads. The provider must support SigV4 presigned PUT, Content-MD5 upload validation, user metadata returned by HEAD, presigned GET, and object deletion.
 
 ## Configure
 
