@@ -69,17 +69,27 @@ def capture_composite() -> dict:
     except Exception:
         original_path.unlink(missing_ok=True)
         raise
-    return {
-        "id": screenshot_id,
-        "captured_at": datetime.now(timezone.utc).isoformat(),
-        "original_path": str(original_path),
-        "thumbnail_path": str(thumbnail_path),
+    captured_at = datetime.now(timezone.utc).isoformat()
+    manifest_path = root / "spool" / f"{screenshot_id}.manifest.json"
+    manifest = {
+        "id": screenshot_id, "captured_at": captured_at,
+        "original_path": str(original_path), "thumbnail_path": str(thumbnail_path),
         "sha256": hashlib.sha256(original_bytes).hexdigest(),
         "thumbnail_sha256": hashlib.sha256(thumbnail_bytes).hexdigest(),
-        "file_size": len(original_bytes),
-        "thumbnail_size": len(thumbnail_bytes),
+        "file_size": len(original_bytes), "thumbnail_size": len(thumbnail_bytes),
         "width": image.width, "height": image.height,
         "monitor_layout": json.dumps({"virtual": virtual, "monitors": layout}),
-        "content_type": original_mime,
-        "thumbnail_content_type": thumbnail_mime,
+        "content_type": original_mime, "thumbnail_content_type": thumbnail_mime,
+    }
+    try:
+        _atomic_write(manifest_path, json.dumps(manifest).encode("utf-8"))
+    except Exception:
+        original_path.unlink(missing_ok=True)
+        thumbnail_path.unlink(missing_ok=True)
+        raise
+    return {
+        "id": screenshot_id,
+        "manifest_path": str(manifest_path),
+        **manifest,
+        "manifest_path": str(manifest_path),
     }
