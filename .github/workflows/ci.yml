@@ -27,3 +27,9 @@ jobs:
         run: pytest -q
       - name: Compile Python sources
         run: python -m compileall -q server/app server/scripts client/activity_client
+
+      - name: Run desktop queue tests
+        working-directory: client
+        env:
+          PYTHONPATH: .
+        run: pytest -q tests
