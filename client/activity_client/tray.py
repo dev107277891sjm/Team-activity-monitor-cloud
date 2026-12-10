@@ -1,8 +1,10 @@
 import sys
 import webbrowser
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QStyle
 from PySide6.QtCore import QTimer
+from datetime import datetime, timezone
 from activity_client.config import load_config
 from activity_client.db import init_db, get_state, set_state, connect
 
@@ -18,7 +20,7 @@ def main():
     init_db()
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
-    tray = QSystemTrayIcon(QIcon())
+    tray = QSystemTrayIcon(app.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon))
     tray.setToolTip("Team Activity Monitor")
     menu = QMenu()
     status = QAction("Status: starting…", menu)
@@ -45,6 +47,7 @@ def main():
     tray.show()
 
     def refresh():
+        set_state("tray_heartbeat", datetime.now(timezone.utc).isoformat())
         enabled = (
             get_state("capture_enabled", "1") == "1"
             and get_state("remote_capture_enabled", "1") == "1"
