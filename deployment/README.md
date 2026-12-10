@@ -14,7 +14,7 @@
 3. Copy .env.example to .env.
 4. Set DOMAIN, a unique POSTGRES_PASSWORD, APP_SECRET_KEY (at least 32 random bytes), and the S3 endpoint/bucket/credentials.
 5. Confirm the S3 bucket has public access disabled.
-6. Apply s3-lifecycle.json to expire originals/ and thumbnails/ after 90 days.
+6. Apply s3-lifecycle.json to expire originals/ and thumbnails/ after 90 days. Enable the storage provider's default server-side encryption for the bucket.
 7. Start the stack:
 
    docker compose up -d --build
