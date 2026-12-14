@@ -48,13 +48,13 @@ The code has been committed to this feature branch, but the new branch has not y
 | Area | Status |
 |---|---|
 | Existing main-branch baseline | Prior CI passed |
-| New BYTEA API and migration | Implemented; CI pending |
-| Client-to-API binary sync | Implemented; CI pending |
-| Windows server service | Added; Windows VM test pending |
+| New BYTEA API and migration | Implemented; Linux CI and clean SQLite migration tests passed |
+| Client-to-API binary sync | Implemented; Linux CI and client queue tests passed |
+| Windows server service | Added; Windows import smoke test pending in current Windows workflow; clean VM test still required |
 | PostgreSQL 16 unattended setup | Added; clean-machine test pending |
 | Tailscale Serve helper | Added; tailnet test pending |
-| Combined Windows installer | Added; packaging/build test pending |
-| 90-day cleanup | Updated for BYTEA rows; runtime test pending |
+| Combined Windows installer | Added; Windows release packaging workflow running; clean-machine install test still required |
+| 90-day cleanup | Updated for BYTEA rows; CI test passed, 90-day runtime test pending |
 | Database backup/restore | Script added; restore test pending |
 | Production deployment | Not yet performed |
 
