@@ -56,8 +56,12 @@ if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
 }
 
 # Install a supported Python runtime only if Python 3.12 is not already available.
-$pythonCommand = Get-Command py.exe -ErrorAction SilentlyContinue
-if (-not $pythonCommand) {
+$hasPython312 = $false
+if (Get-Command py.exe -ErrorAction SilentlyContinue) {
+    & py -3.12 -c "import sys" *> $null
+    $hasPython312 = ($LASTEXITCODE -eq 0)
+}
+if (-not $hasPython312) {
     winget install --id Python.Python.3.12 --exact --silent --accept-package-agreements --accept-source-agreements
     if ($LASTEXITCODE -ne 0) { throw "Python 3.12 installation failed." }
     Refresh-Path
@@ -67,9 +71,11 @@ if (-not (Test-Path $PythonExe)) { throw "Python 3.12 launcher could not locate 
 
 # Install PostgreSQL 16 locally. It listens only on loopback; no database port is opened to the LAN.
 $PgService = Get-Service -Name "postgresql-x64-16" -ErrorAction SilentlyContinue
+$newPostgresInstall = $false
 $existingConfig = Read-EnvFile $EnvFile
 $PgSuperPassword = $existingConfig["PG_SUPERUSER_PASSWORD"]
 if (-not $PgService) {
+    $newPostgresInstall = $true
     $PgSuperPassword = New-RandomHex
     $PgServicePassword = New-RandomHex
     $override = "--mode unattended --unattendedmodeui minimal --superpassword $PgSuperPassword --servicepassword $PgServicePassword --serverport 5432 --disable-components pgAdmin,stackbuilder"
@@ -113,6 +119,10 @@ try {
     } else {
         $newDatabase = $false
     }
+    if ($newPostgresInstall) {
+        & $Psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d postgres -c "ALTER SYSTEM SET max_connections = '30'; ALTER SYSTEM SET shared_buffers = '128MB'; ALTER SYSTEM SET work_mem = '4MB'; ALTER SYSTEM SET maintenance_work_mem = '64MB'; ALTER SYSTEM SET effective_cache_size = '512MB';"
+        if ($LASTEXITCODE -ne 0) { throw "Could not apply the low-resource PostgreSQL profile." }
+    }
     if (-not $existingConfig["DATABASE_PASSWORD"]) {
         $secret = New-RandomHex
         if (Test-Path "D:\") { $backupDir = "D:\TeamActivityMonitorBackups" }
@@ -148,6 +158,19 @@ try {
         $envLines += "PG_SUPERUSER_PASSWORD=$PgSuperPassword"
     }
     $envLines | Set-Content -Path $EnvFile -Encoding ascii
+} finally {
+    Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+}
+if ($newPostgresInstall) {
+    Restart-Service -Name $PgService.Name -Force
+    Start-Sleep -Seconds 3
+}
+$env:PGPASSWORD = $PgSuperPassword
+try {
+    $listenAddresses = (& $Psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SHOW listen_addresses").Trim()
+    if ($listenAddresses -notmatch "^(localhost|127\.0\.0\.1|::1)(,(localhost|127\.0\.0\.1|::1))*$") {
+        throw "PostgreSQL must listen on loopback only. Current listen_addresses: $listenAddresses"
+    }
 } finally {
     Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
 }
@@ -190,6 +213,8 @@ try {
 # Daily retention and database backup run as scheduled Windows tasks, not background polling processes.
 $BackupDirectory = (Read-EnvFile $EnvFile)["BACKUP_DIR"]
 New-Item -ItemType Directory -Force -Path $BackupDirectory | Out-Null
+icacls $BackupDirectory /inheritance:r | Out-Null
+icacls $BackupDirectory /grant:r "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F" | Out-Null
 $RetentionAction = New-ScheduledTaskAction -Execute $VenvPython -Argument "`"$InstallRoot\scripts\run_retention.py`"" -WorkingDirectory $InstallRoot
 $RetentionTrigger = New-ScheduledTaskTrigger -Daily -At 3:15AM
 $SystemPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
