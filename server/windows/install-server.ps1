@@ -17,6 +17,11 @@ function New-RandomHex([int]$Bytes = 32) {
     return [BitConverter]::ToString($buffer).Replace("-", "").ToLowerInvariant()
 }
 
+function New-RandomServicePassword {
+    # Meet Windows password-complexity policies while retaining high entropy.
+    return "Aa1!" + (New-RandomHex -Bytes 28)
+}
+
 function Refresh-Path {
     $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -69,9 +74,13 @@ $MachinePython = Join-Path $env:ProgramFiles "Python312\python.exe"
 if (Test-Path $MachinePython) {
     $PythonExe = $MachinePython
 } elseif (Get-Command py.exe -ErrorAction SilentlyContinue) {
-    $candidate = (& py -3.12 -c "import sys; print(sys.executable)" 2>$null).Trim()
-    if ($LASTEXITCODE -eq 0 -and $candidate.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
-        $PythonExe = $candidate
+    $candidateOutput = & py -3.12 -c "import sys; print(sys.executable)" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $candidateOutput) {
+        $candidate = [string]($candidateOutput | Select-Object -First 1)
+        $candidate = $candidate.Trim()
+        if ($candidate.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
+            $PythonExe = $candidate
+        }
     }
 }
 if (-not $PythonExe) {
@@ -81,9 +90,13 @@ if (-not $PythonExe) {
     if (Test-Path $MachinePython) {
         $PythonExe = $MachinePython
     } elseif (Get-Command py.exe -ErrorAction SilentlyContinue) {
-        $candidate = (& py -3.12 -c "import sys; print(sys.executable)" 2>$null).Trim()
-        if ($LASTEXITCODE -eq 0 -and $candidate.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
-            $PythonExe = $candidate
+        $candidateOutput = & py -3.12 -c "import sys; print(sys.executable)" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $candidateOutput) {
+            $candidate = [string]($candidateOutput | Select-Object -First 1)
+            $candidate = $candidate.Trim()
+            if ($candidate.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
+                $PythonExe = $candidate
+            }
         }
     }
 }
@@ -148,7 +161,7 @@ Write-EnvFile $EnvFile $envValues
 $existingConfig = Read-EnvFile $EnvFile
 
 if ($newPostgresInstall) {
-    $PgServicePassword = New-RandomHex
+    $PgServicePassword = New-RandomServicePassword
     $override = "--mode unattended --unattendedmodeui minimal --superpassword $PgSuperPassword --servicepassword $PgServicePassword --serverport 5432 --disable-components pgAdmin,stackbuilder"
     winget install --id PostgreSQL.PostgreSQL.16 --exact --silent --accept-package-agreements --accept-source-agreements --override $override
     if ($LASTEXITCODE -ne 0) { throw "PostgreSQL 16 installation failed." }
