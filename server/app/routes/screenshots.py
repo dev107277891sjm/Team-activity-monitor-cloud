@@ -43,6 +43,7 @@ async def prepare_upload(
             Screenshot.file_size, Screenshot.thumbnail_size, Screenshot.status,
             Screenshot.content_type, Screenshot.thumbnail_content_type,
             Screenshot.width, Screenshot.height,
+            Screenshot.image_data.is_not(None), Screenshot.thumbnail_data.is_not(None),
         ).where(Screenshot.id == screenshot_id)
     )).first()
     # A pause blocks new captures but must not strand screenshots queued before the pause.
@@ -61,7 +62,7 @@ async def prepare_upload(
             or existing.height != payload.height
         ):
             raise HTTPException(status_code=409, detail="Screenshot ID conflict")
-        already_available = existing.status == "available"
+        already_available = existing.status == "available" and existing[10] and existing[11]
     else:
         db.add(Screenshot(
             id=screenshot_id,
