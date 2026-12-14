@@ -18,11 +18,13 @@
 
 No VPS, S3 bucket, Docker Desktop, public database port, or router port forwarding is part of the primary setup.
 
-## 2. Current implementation branch
+## 2. Current implementation status
 
-Branch: feat/windows-local-server-bytea
+The Windows local-server and PostgreSQL BYTEA implementation has been merged into `main` through PR #5:
 
-The existing MVP was previously merged into main. This branch changes the deployment target and replaces S3 presigned image storage with authenticated API uploads into PostgreSQL BYTEA.
+https://github.com/dev107277891sjm/Team-activity-monitor-cloud/pull/5
+
+The primary deployment no longer requires a VPS or S3 bucket. The latest installer and server provisioning fixes are committed directly to `main`.
 
 ## 3. Work completed in this branch
 
@@ -43,27 +45,26 @@ The existing MVP was previously merged into main. This branch changes the deploy
 
 ## 4. Validation status
 
-The code has been committed to this feature branch, but the new branch has not yet passed its CI workflows or a real Windows installation test.
+The merged code passes the Linux CI workflow, including SQLite migration smoke tests, server unit tests, Python compilation/lint checks, and desktop queue tests. Windows release packaging and executable smoke tests are being run on GitHub Actions. A full clean-machine Windows installation and end-to-end hardware test have not yet been completed.
 
 | Area | Status |
 |---|---|
 | Existing main-branch baseline | Prior CI passed |
 | New BYTEA API and migration | Implemented; Linux CI and clean SQLite migration tests passed |
 | Client-to-API binary sync | Implemented; Linux CI and client queue tests passed |
-| Windows server service | Added; Windows import smoke test pending in current Windows workflow; clean VM test still required |
-| PostgreSQL 16 unattended setup | Added; clean-machine test pending |
+| Windows server service | Added; Windows service registration/unregistration smoke test added; latest Windows workflow pending |
+| PostgreSQL 16 unattended setup | Added with explicit service name, policy-compliant service password, readiness wait, and low-resource profile; clean-machine test pending |
 | Tailscale Serve helper | Added; tailnet test pending |
-| Combined Windows installer | Added; Windows release packaging workflow running; clean-machine install test still required |
+| Combined Windows installer | Added; corrected package contents and checksum manifest verified in an earlier artifact; final workflow rebuild pending |
 | 90-day cleanup | Updated for BYTEA rows; CI test passed, 90-day runtime test pending |
 | Database backup/restore | Script added; restore test pending |
 | Production deployment | Not yet performed |
 
 ## 5. Next validation steps
 
-1. Run Linux CI and fix all test/lint failures.
-2. Extend the Windows GitHub Actions package to include server, client, and combined installer files.
-3. Build a complete Windows release artifact and verify its contents/checksums.
-4. Test server install on a clean Windows 10 22H2 VM with Python/PostgreSQL absent.
+1. Complete the latest Windows release workflow, including packaged service registration/unregistration checks.
+2. Download and verify the final release artifact, its checksum manifest, environment example, and absence of Python cache files.
+3. Test server install on a clean Windows 10 22H2 VM with Python/PostgreSQL absent.
 5. Verify PostgreSQL service, FastAPI service, database migration, owner bootstrap, and automatic startup after reboot.
 6. Test server health endpoints and ensure PostgreSQL and API are not exposed beyond loopback.
 7. Test Tailscale Serve from a second device and verify private HTTPS access.
