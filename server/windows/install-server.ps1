@@ -120,8 +120,19 @@ try {
         $newDatabase = $false
     }
     if ($newPostgresInstall) {
-        & $Psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d postgres -c "ALTER SYSTEM SET max_connections = '30'; ALTER SYSTEM SET shared_buffers = '128MB'; ALTER SYSTEM SET work_mem = '4MB'; ALTER SYSTEM SET maintenance_work_mem = '64MB'; ALTER SYSTEM SET effective_cache_size = '512MB';"
-        if ($LASTEXITCODE -ne 0) { throw "Could not apply the low-resource PostgreSQL profile." }
+        # ALTER SYSTEM cannot run inside a multi-command transaction. Issue each
+        # setting as its own psql command so PostgreSQL applies it correctly.
+        $postgresSettings = @(
+            "ALTER SYSTEM SET max_connections = '30'"
+            "ALTER SYSTEM SET shared_buffers = '128MB'"
+            "ALTER SYSTEM SET work_mem = '4MB'"
+            "ALTER SYSTEM SET maintenance_work_mem = '64MB'"
+            "ALTER SYSTEM SET effective_cache_size = '512MB'"
+        )
+        foreach ($setting in $postgresSettings) {
+            & $Psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d postgres -c $setting
+            if ($LASTEXITCODE -ne 0) { throw "Could not apply PostgreSQL setting: $setting" }
+        }
     }
     if (-not $existingConfig["DATABASE_PASSWORD"]) {
         $secret = New-RandomHex
