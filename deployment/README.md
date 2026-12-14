@@ -20,6 +20,10 @@ The project no longer requires a VPS or S3-compatible storage. The intended depl
 
 Tailscale Serve keeps the dashboard within your tailnet and provides HTTPS. No router port forwarding or public DNS is needed. Do not enable Tailscale Funnel. PostgreSQL remains bound to the local machine and is never exposed to the network.
 
+## Dashboard session security
+
+The login cookie is Secure for HTTPS dashboard access through Tailscale Serve. Local login through http://127.0.0.1 works with a loopback-only cookie exception; the API itself remains inaccessible from other LAN devices.
+
 ## Server PC operating requirements
 
 - Keep the PC powered on and prevent sleep while plugged in.
@@ -31,9 +35,9 @@ Tailscale Serve keeps the dashboard within your tailnet and provides HTTPS. No r
 
 ## Retention and backups
 
-A Windows Scheduled Task runs server/scripts/run_retention.py daily and deletes screenshots, timeline events, commands, and operational audit records older than 90 days.
+A Windows Scheduled Task runs server/windows/run-retention.ps1 daily as SYSTEM; the wrapper explicitly loads the protected ProgramData environment file before invoking server/scripts/run_retention.py. Missed runs start when Windows becomes available. It deletes screenshots, timeline events, commands, and operational audit records older than 90 days.
 
-A second scheduled task runs server/windows/backup-postgres.ps1 daily and retains a 3-day rolling set of compressed PostgreSQL backups. Backups contain screenshot bytes and may be large. The backup retention window is separate from the 90-day live-data retention policy.
+A second scheduled task runs server/windows/backup-postgres.ps1 daily and retains a 3-day rolling set of compressed PostgreSQL backups. Each dump is validated before being moved into the backup set, and missed runs start when Windows becomes available. Backups contain screenshot bytes and may be large. The backup retention window is separate from the 90-day live-data retention policy.
 
 ## Uninstall
 

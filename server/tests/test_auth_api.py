@@ -1,5 +1,8 @@
+import httpx
 import pytest
 from sqlalchemy import select
+from app.config import settings
+from app.main import app
 from app.models import OwnerAccount, WebSession
 from app.security import hash_password, digest
 
@@ -48,3 +51,33 @@ async def test_public_registration_is_not_available(api_client):
     client, _ = api_client
     response = await client.post("/register", data={"email": "another@example.com"})
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_secure_cookie_follows_http_or_https_request_scheme(api_client, monkeypatch):
+    client, session_factory = api_client
+    monkeypatch.setattr(settings, "cookie_secure", True)
+    async with session_factory() as db:
+        db.add(OwnerAccount(
+            email="scheme@example.com",
+            password_hash=hash_password("a-very-long-test-password"),
+        ))
+        await db.commit()
+
+    local_response = await client.post(
+        "/login",
+        data={"email": "scheme@example.com", "password": "a-very-long-test-password"},
+        follow_redirects=False,
+    )
+    assert local_response.status_code == 303
+    assert "secure" not in local_response.headers["set-cookie"].lower()
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as https_client:
+        https_response = await https_client.post(
+            "/login",
+            data={"email": "scheme@example.com", "password": "a-very-long-test-password"},
+            follow_redirects=False,
+        )
+    assert https_response.status_code == 303
+    assert "; secure" in https_response.headers["set-cookie"].lower()

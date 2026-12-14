@@ -16,7 +16,8 @@ The server runs on a separate always-on Windows 10 PC. It is a Python/FastAPI ap
 Use the complete Windows release ZIP and run windows-installer\Install-TeamActivityMonitor.cmd. Select Server on the dedicated Windows 10 PC.
 
 The installer:
-1. Installs Python 3.12 and PostgreSQL 16 using Windows Package Manager when absent.
+1. Installs machine-wide Python 3.12 and PostgreSQL 16 using Windows Package Manager when absent; the server service runs as LocalSystem.
+
 2. Creates a dedicated PostgreSQL application role and database.
 3. Creates a protected server environment file under ProgramData.
 4. Creates a Python virtual environment and installs server dependencies.
@@ -59,10 +60,10 @@ The client sends the original and thumbnail through authenticated API endpoints.
 - Service script: windows/service.py.
 - Install script: windows/install-server.ps1.
 - Uninstall script: windows/uninstall-server.ps1 (preserves PostgreSQL data).
-- Retention: scripts/run_retention.py, scheduled daily.
-- Backup: windows/backup-postgres.ps1, scheduled daily with a rolling retention window.
+- Retention: windows/run-retention.ps1 invokes scripts/run_retention.py as a daily SYSTEM task; missed runs start when Windows becomes available.
+- Backup: windows/backup-postgres.ps1, scheduled daily with a rolling retention window. Dumps are written to a temporary file, validated with pg_restore, then atomically moved into the backup set.
 
-The app service binds to loopback. PostgreSQL is local only. Do not open TCP 5432 or 8765 on the router/firewall for public access.
+The app service binds to loopback and is configured to start after the PostgreSQL Windows service. PostgreSQL is local only. Do not open TCP 5432 or 8765 on the router/firewall for public access.
 
 ## Remote dashboard
 
@@ -78,6 +79,10 @@ Use the HTTPS hostname printed by Tailscale Serve as the API/dashboard URL when 
 The database includes screenshot bytes. Backups can therefore be large. The default scheduled backup retention is 3 days. The installer uses D:\TeamActivityMonitorBackups when D: exists; otherwise it uses ProgramData on the system disk. Configure a separate physical disk or external backup destination before production use, and enable BitLocker on both server and backup volumes. Test restore procedures.
 
 PostgreSQL deletes expired screenshot rows after 90 days. Disk space may not shrink immediately because PostgreSQL reuses freed pages through vacuum/autovacuum. Monitor free disk space and database size.
+
+## Session cookies
+
+The owner login sets the Secure cookie attribute for HTTPS requests (including the Tailscale Serve URL). For the server PC's loopback-only http://127.0.0.1 address, the Secure attribute is omitted so local login works; the API remains bound to loopback and is not exposed to the LAN.
 
 ## Health checks
 
