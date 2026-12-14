@@ -81,6 +81,12 @@ jobs:
           Copy-Item "client/installer/*.ps1" "$package/client/installer/" -Force
           Copy-Item "client/README.md" "$package/client/README.md" -Force
           Copy-Item "server/*" "$package/server/" -Recurse -Force
+          if (Test-Path "server/.env.example") {
+            Copy-Item "server/.env.example" "$package/server/ENV-EXAMPLE.txt" -Force
+            Remove-Item "$package/server/.env.example" -Force -ErrorAction SilentlyContinue
+          }
+          Get-ChildItem $package -Directory -Recurse -Filter "__pycache__" | Remove-Item -Recurse -Force
+          Get-ChildItem $package -File -Recurse -Filter "*.pyc" | Remove-Item -Force
           Copy-Item "windows-installer/*" "$package/windows-installer/" -Recurse -Force
           Copy-Item "README.md" "$package/README.md" -Force
           @(
