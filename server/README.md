@@ -79,6 +79,10 @@ The database includes screenshot bytes. Backups can therefore be large. The defa
 
 PostgreSQL deletes expired screenshot rows after 90 days. Disk space may not shrink immediately because PostgreSQL reuses freed pages through vacuum/autovacuum. Monitor free disk space and database size.
 
+## Session cookies
+
+The owner login sets the Secure cookie attribute for HTTPS requests (including the Tailscale Serve URL). For the server PC's loopback-only http://127.0.0.1 address, the Secure attribute is omitted so local login works; the API remains bound to loopback and is not exposed to the LAN.
+
 ## Health checks
 
 - http://127.0.0.1:8765/healthz: process liveness.
