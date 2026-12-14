@@ -34,14 +34,46 @@ def upgrade():
             sa.Column("thumbnail_content_type", sa.String(length=80), nullable=False, server_default="image/webp"),
         )
     columns = _columns()
-    for legacy_key in ("original_key", "thumbnail_key"):
-        if legacy_key in columns and not columns[legacy_key]["nullable"]:
-            op.alter_column(
-                "screenshots",
-                legacy_key,
-                existing_type=sa.String(length=700),
-                nullable=True,
-            )
+    legacy_keys_to_alter = [
+        key for key in ("original_key", "thumbnail_key")
+        if key in columns and not columns[key]["nullable"]
+    ]
+    if legacy_keys_to_alter:
+        if op.get_bind().dialect.name == "sqlite":
+            with op.batch_alter_table("screenshots") as batch:
+                for legacy_key in legacy_keys_to_alter:
+                    batch.alter_column(
+                        legacy_key,
+                        existing_type=sa.String(length=700),
+                        nullable=True,
+                    )
+        else:
+            for legacy_key in legacy_keys_to_alter:
+                op.alter_column(
+                    "screenshots",
+                    legacy_key,
+                    existing_type=sa.String(length=700),
+                    nullable=True,
+                )
+
+    # Legacy S3 records have no local BYTEA payload. Keep their metadata but
+    # hide them from the new gallery until an explicit export/import is done.
+    if "original_key" in columns:
+        op.execute(sa.text(
+            "UPDATE screenshots SET status='legacy_external' "
+            "WHERE image_data IS NULL AND original_key IS NOT NULL"
+        ))
+        op.execute(sa.text(
+            "UPDATE screenshots SET content_type=CASE "
+            "WHEN lower(original_key) LIKE '%.png' THEN 'image/png' ELSE 'image/webp' END "
+            "WHERE original_key IS NOT NULL"
+        ))
+    if "thumbnail_key" in columns:
+        op.execute(sa.text(
+            "UPDATE screenshots SET thumbnail_content_type=CASE "
+            "WHEN lower(thumbnail_key) LIKE '%.png' THEN 'image/png' ELSE 'image/webp' END "
+            "WHERE thumbnail_key IS NOT NULL"
+        ))
 
 
 def downgrade():
