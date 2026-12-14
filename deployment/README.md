@@ -20,6 +20,10 @@ The project no longer requires a VPS or S3-compatible storage. The intended depl
 
 Tailscale Serve keeps the dashboard within your tailnet and provides HTTPS. No router port forwarding or public DNS is needed. Do not enable Tailscale Funnel. PostgreSQL remains bound to the local machine and is never exposed to the network.
 
+## Dashboard session security
+
+The login cookie is Secure for HTTPS dashboard access through Tailscale Serve. Local login through http://127.0.0.1 works with a loopback-only cookie exception; the API itself remains inaccessible from other LAN devices.
+
 ## Server PC operating requirements
 
 - Keep the PC powered on and prevent sleep while plugged in.
