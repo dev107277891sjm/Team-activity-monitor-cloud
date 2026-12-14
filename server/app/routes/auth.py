@@ -42,8 +42,11 @@ async def login(
     db.add(AuditEvent(id=str(uuid.uuid4()), action="owner_login", details={"email": owner.email}))
     await db.commit()
     response = RedirectResponse("/", status_code=303)
+    # The app is loopback-only. Permit a non-Secure cookie only for local HTTP
+    # access; Tailscale Serve HTTPS requests retain the Secure attribute.
+    secure_cookie = settings.cookie_secure and request.url.scheme.lower() == "https"
     response.set_cookie(
-        settings.cookie_name, raw_token, httponly=True, secure=settings.cookie_secure,
+        settings.cookie_name, raw_token, httponly=True, secure=secure_cookie,
         samesite="strict", max_age=settings.session_ttl_hours * 3600, path="/",
     )
     return response
@@ -65,5 +68,8 @@ async def logout(
         await db.delete(row)
         await db.commit()
     response = RedirectResponse("/login", status_code=303)
-    response.delete_cookie(settings.cookie_name, path="/")
+    secure_cookie = settings.cookie_secure and request.url.scheme.lower() == "https"
+    response.delete_cookie(
+        settings.cookie_name, path="/", secure=secure_cookie, httponly=True, samesite="strict"
+    )
     return response
