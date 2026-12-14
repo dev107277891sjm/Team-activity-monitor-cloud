@@ -8,11 +8,17 @@ __pycache__/
 venv/
 dist/
 build/
+release-package/
 *.spec
 *.db
 *.sqlite3
 *.log
 *.enc
 *.dpapi
+*.dump
+*.sql
+*.bak
+backups/
 server/.coverage
+server/logs/
 client/dist/
