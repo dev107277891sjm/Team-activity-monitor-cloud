@@ -36,6 +36,10 @@ function Read-EnvFile([string]$Path) {
 }
 
 Assert-Administrator
+$osInfo = Get-CimInstance Win32_OperatingSystem
+if ($osInfo.Caption -match "Windows 10" -and [int]$osInfo.BuildNumber -lt 19045) {
+    throw "Windows 10 22H2 (build 19045) or later is required. Update Windows before installing the server."
+}
 $PackageServerRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $InstallRoot = Join-Path $env:ProgramFiles "TeamActivityMonitor\server"
 $DataRoot = Join-Path $env:ProgramData "TeamActivityMonitor\server"
@@ -54,7 +58,7 @@ if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
 # Install a supported Python runtime only if Python 3.12 is not already available.
 $pythonCommand = Get-Command py.exe -ErrorAction SilentlyContinue
 if (-not $pythonCommand) {
-    winget install --id Python.Python.3.12 --exact --scope machine --silent --accept-package-agreements --accept-source-agreements
+    winget install --id Python.Python.3.12 --exact --silent --accept-package-agreements --accept-source-agreements
     if ($LASTEXITCODE -ne 0) { throw "Python 3.12 installation failed." }
     Refresh-Path
 }
@@ -127,6 +131,7 @@ try {
             "RETENTION_DAYS=90"
             "DEVICE_POLL_SECONDS=45"
             "BACKUP_DIR=$backupDir"
+            "BACKUP_RETENTION_DAYS=3"
         )
         $envContent | Set-Content -Path $EnvFile -Encoding ascii
     }
@@ -145,6 +150,7 @@ if (-not (Test-Path $VenvPython)) {
 if ($LASTEXITCODE -ne 0) { throw "Server Python dependencies could not be installed." }
 
 $env:TEAM_ACTIVITY_ENV_FILE = $EnvFile
+[Environment]::SetEnvironmentVariable("TEAM_ACTIVITY_ENV_FILE", $EnvFile, "Machine")
 Push-Location $InstallRoot
 try {
     & $VenvPython -m alembic upgrade head
