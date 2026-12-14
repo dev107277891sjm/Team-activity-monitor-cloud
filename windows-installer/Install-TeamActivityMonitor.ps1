@@ -23,7 +23,6 @@ if ($choice -notin @("1", "2", "3")) { throw "Invalid installation choice." }
 if ($choice -in @("1", "3")) {
     if (-not (Test-Path $ServerInstaller)) { throw "Server installer files are missing from this package." }
     & $ServerInstaller
-    if ($LASTEXITCODE -ne 0) { throw "Server installation did not complete successfully." }
 
     $tailscale = Get-Command tailscale.exe -ErrorAction SilentlyContinue
     if ($tailscale) {
@@ -39,7 +38,6 @@ if ($choice -in @("1", "3")) {
 if ($choice -in @("2", "3")) {
     if (-not (Test-Path $ClientInstaller)) { throw "Client installer files are missing from this package." }
     & $ClientInstaller
-    if ($LASTEXITCODE -ne 0) { throw "Client installation did not complete successfully." }
 }
 
 Write-Host ""

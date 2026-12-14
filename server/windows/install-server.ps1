@@ -135,9 +135,19 @@ try {
             "BACKUP_RETENTION_DAYS=3"
         )
         $envContent | Set-Content -Path $EnvFile -Encoding ascii
-    } elseif (-not $existingConfig["PG_SUPERUSER_PASSWORD"]) {
-        Add-Content -Path $EnvFile -Value "PG_SUPERUSER_PASSWORD=$PgSuperPassword" -Encoding ascii
     }
+    $envLines = @(Get-Content $EnvFile)
+    $foundPgSuperPassword = $false
+    for ($i = 0; $i -lt $envLines.Count; $i++) {
+        if ($envLines[$i] -match "^PG_SUPERUSER_PASSWORD=") {
+            $envLines[$i] = "PG_SUPERUSER_PASSWORD=$PgSuperPassword"
+            $foundPgSuperPassword = $true
+        }
+    }
+    if (-not $foundPgSuperPassword) {
+        $envLines += "PG_SUPERUSER_PASSWORD=$PgSuperPassword"
+    }
+    $envLines | Set-Content -Path $EnvFile -Encoding ascii
 } finally {
     Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
 }
