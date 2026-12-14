@@ -14,6 +14,7 @@ def headers(config: dict) -> dict:
 
 def sync_once() -> int:
     config = load_config()
+    api_root = config["api_base_url"].rstrip("/")
     uploaded = 0
     key = load_or_create_fernet_key(data_root() / "spool.key.dpapi")
     now = datetime.now(timezone.utc).isoformat()
@@ -46,7 +47,6 @@ def sync_once() -> int:
                     "content_type": row["content_type"],
                     "thumbnail_content_type": row["thumbnail_content_type"],
                 }
-                api_root = config["api_base_url"].rstrip("/")
                 prepared = client.post(
                     api_root + "/api/v1/screenshots/prepare-upload",
                     headers=headers(config), json=payload,
