@@ -75,7 +75,7 @@ Use the HTTPS hostname printed by Tailscale Serve as the API/dashboard URL when 
 
 ## Backups and disk
 
-The database includes screenshot bytes. Backups can therefore be large. The installer uses D:\TeamActivityMonitorBackups when D: exists; otherwise it uses ProgramData on the system disk. Configure a separate physical disk or external backup destination before production use. Test restore procedures.
+The database includes screenshot bytes. Backups can therefore be large. The default scheduled backup retention is 3 days. The installer uses D:\TeamActivityMonitorBackups when D: exists; otherwise it uses ProgramData on the system disk. Configure a separate physical disk or external backup destination before production use, and enable BitLocker on both server and backup volumes. Test restore procedures.
 
 PostgreSQL deletes expired screenshot rows after 90 days. Disk space may not shrink immediately because PostgreSQL reuses freed pages through vacuum/autovacuum. Monitor free disk space and database size.
 
