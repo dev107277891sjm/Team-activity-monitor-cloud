@@ -101,22 +101,31 @@ if (-not $backupDir) {
     if (Test-Path "D:\") { $backupDir = "D:\TeamActivityMonitorBackups" }
     else { $backupDir = Join-Path $DataRoot "backups" }
 }
+$appEnv = $existingConfig["APP_ENV"]; if (-not $appEnv) { $appEnv = "production" }
+$cookieSecure = $existingConfig["COOKIE_SECURE"]; if (-not $cookieSecure) { $cookieSecure = "true" }
+$cookieName = $existingConfig["COOKIE_NAME"]; if (-not $cookieName) { $cookieName = "activity_session" }
+$sessionTtl = $existingConfig["SESSION_TTL_HOURS"]; if (-not $sessionTtl) { $sessionTtl = "12" }
+$serverPort = $existingConfig["SERVER_PORT"]; if (-not $serverPort) { $serverPort = "8765" }
+$maxScreenshotBytes = $existingConfig["MAX_SCREENSHOT_BYTES"]; if (-not $maxScreenshotBytes) { $maxScreenshotBytes = "100000000" }
+$retentionDays = $existingConfig["RETENTION_DAYS"]; if (-not $retentionDays) { $retentionDays = "90" }
+$devicePollSeconds = $existingConfig["DEVICE_POLL_SECONDS"]; if (-not $devicePollSeconds) { $devicePollSeconds = "45" }
+$backupRetentionDays = $existingConfig["BACKUP_RETENTION_DAYS"]; if (-not $backupRetentionDays) { $backupRetentionDays = "3" }
 $envValues = [ordered]@{
-    APP_ENV = if ($existingConfig["APP_ENV"]) { $existingConfig["APP_ENV"] } else { "production" }
+    APP_ENV = $appEnv
     APP_SECRET_KEY = $appSecret
     DATABASE_URL = "postgresql+asyncpg://team_activity_app:$dbPassword@127.0.0.1:5432/team_activity"
     DATABASE_PASSWORD = $dbPassword
     PG_SUPERUSER_PASSWORD = $PgSuperPassword
-    COOKIE_SECURE = if ($existingConfig["COOKIE_SECURE"]) { $existingConfig["COOKIE_SECURE"] } else { "true" }
-    COOKIE_NAME = if ($existingConfig["COOKIE_NAME"]) { $existingConfig["COOKIE_NAME"] } else { "activity_session" }
-    SESSION_TTL_HOURS = if ($existingConfig["SESSION_TTL_HOURS"]) { $existingConfig["SESSION_TTL_HOURS"] } else { "12" }
+    COOKIE_SECURE = $cookieSecure
+    COOKIE_NAME = $cookieName
+    SESSION_TTL_HOURS = $sessionTtl
     SERVER_HOST = "127.0.0.1"
-    SERVER_PORT = if ($existingConfig["SERVER_PORT"]) { $existingConfig["SERVER_PORT"] } else { "8765" }
-    MAX_SCREENSHOT_BYTES = if ($existingConfig["MAX_SCREENSHOT_BYTES"]) { $existingConfig["MAX_SCREENSHOT_BYTES"] } else { "100000000" }
-    RETENTION_DAYS = if ($existingConfig["RETENTION_DAYS"]) { $existingConfig["RETENTION_DAYS"] } else { "90" }
-    DEVICE_POLL_SECONDS = if ($existingConfig["DEVICE_POLL_SECONDS"]) { $existingConfig["DEVICE_POLL_SECONDS"] } else { "45" }
+    SERVER_PORT = $serverPort
+    MAX_SCREENSHOT_BYTES = $maxScreenshotBytes
+    RETENTION_DAYS = $retentionDays
+    DEVICE_POLL_SECONDS = $devicePollSeconds
     BACKUP_DIR = $backupDir
-    BACKUP_RETENTION_DAYS = if ($existingConfig["BACKUP_RETENTION_DAYS"]) { $existingConfig["BACKUP_RETENTION_DAYS"] } else { "3" }
+    BACKUP_RETENTION_DAYS = $backupRetentionDays
 }
 foreach ($key in $existingConfig.Keys) {
     if ($envValues.Keys -notcontains $key) { $envValues[$key] = $existingConfig[$key] }
