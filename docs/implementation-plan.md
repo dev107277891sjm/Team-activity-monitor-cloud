@@ -45,26 +45,25 @@ The primary deployment no longer requires a VPS or S3 bucket. The latest install
 
 ## 4. Validation status
 
-The merged code passes the Linux CI workflow, including SQLite migration smoke tests, server unit tests, Python compilation/lint checks, and desktop queue tests. Windows release packaging and executable smoke tests are being run on GitHub Actions. A full clean-machine Windows installation and end-to-end hardware test have not yet been completed.
+The merged code passes Linux CI, including SQLite migration smoke tests, server unit tests, Python compilation/lint checks, and desktop queue tests. The Windows release workflow also passed: the three client executables built, the packaged agent started, the supervisor registered and unregistered with Windows Service Control Manager, server imports passed, PowerShell scripts parsed, and the combined package was uploaded. The downloaded ZIP passed integrity and SHA-256 verification. A full clean-machine Windows installation and end-to-end hardware test have not yet been completed.
 
 | Area | Status |
 |---|---|
 | Existing main-branch baseline | Prior CI passed |
 | New BYTEA API and migration | Implemented; Linux CI and clean SQLite migration tests passed |
 | Client-to-API binary sync | Implemented; Linux CI and client queue tests passed |
-| Windows server service | Added; Windows service registration/unregistration smoke test added; latest Windows workflow pending |
+| Windows server service | Windows release workflow passed; packaged service registration/unregistration smoke test passed |
 | PostgreSQL 16 unattended setup | Added with explicit service name, policy-compliant service password, readiness wait, and low-resource profile; clean-machine test pending |
 | Tailscale Serve helper | Added; tailnet test pending |
-| Combined Windows installer | Added; corrected package contents and checksum manifest verified in an earlier artifact; final workflow rebuild pending |
+| Combined Windows installer | Final release artifact built and verified: ZIP integrity passed, all 54 SHA-256 entries matched, no Python cache files, environment example present |
 | 90-day cleanup | Updated for BYTEA rows; CI test passed, 90-day runtime test pending |
 | Database backup/restore | Script added; restore test pending |
 | Production deployment | Not yet performed |
 
 ## 5. Next validation steps
 
-1. Complete the latest Windows release workflow, including packaged service registration/unregistration checks.
-2. Download and verify the final release artifact, its checksum manifest, environment example, and absence of Python cache files.
-3. Test server install on a clean Windows 10 22H2 VM with Python/PostgreSQL absent.
+1. Test server install on a clean Windows 10 22H2 VM with Python/PostgreSQL absent.
+2. Verify PostgreSQL service startup, FastAPI service, database migration, owner bootstrap, and automatic startup after reboot.
 5. Verify PostgreSQL service, FastAPI service, database migration, owner bootstrap, and automatic startup after reboot.
 6. Test server health endpoints and ensure PostgreSQL and API are not exposed beyond loopback.
 7. Test Tailscale Serve from a second device and verify private HTTPS access.
