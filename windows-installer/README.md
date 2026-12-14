@@ -16,7 +16,7 @@ For your intended two-PC setup:
 - On the everyday PC, run **Client** and enter the Tailscale HTTPS URL, not the server's loopback address.
 - Create a one-time pairing token in Dashboard > Devices and enter it during client enrollment.
 
-The application server binds to 127.0.0.1 only. PostgreSQL also remains local to the server PC. No router port forwarding or public database exposure is required. Do not enable Tailscale Funnel for this private dashboard.
+The application server binds to 127.0.0.1 only. PostgreSQL also remains local to the server PC. No router port forwarding or public database exposure is required. Do not enable Tailscale Funnel for this private dashboard. Dashboard session cookies use the Secure attribute over Tailscale HTTPS; local access through http://127.0.0.1 is supported as a loopback-only exception.
 
 The installer does not configure Windows power settings. Set the server PC to remain awake while plugged in, and configure a DHCP reservation so the server remains stable on the local network. Tailscale remote access also requires the server PC and client PC to be powered on and connected.
 
