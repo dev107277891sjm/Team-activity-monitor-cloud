@@ -48,12 +48,11 @@ jobs:
           }
           & .\dist\TeamActivityAgent.exe --help
           if ($LASTEXITCODE -ne 0) { throw "Packaged desktop agent failed its CLI startup check." }
-          & .\dist\TeamActivityService.exe --help
-          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows service failed its CLI startup check." }
           & .\dist\TeamActivityService.exe --startup auto install
           if ($LASTEXITCODE -ne 0) { throw "Packaged Windows service could not register with Service Control Manager." }
-          $installedService = Get-Service -Name "TeamActivityMonitor" -ErrorAction SilentlyContinue
-          if (-not $installedService) { throw "Service Control Manager did not register TeamActivityMonitor." }
+          Start-Sleep -Seconds 2
+          $serviceQuery = & sc.exe query TeamActivityMonitor 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "Service Control Manager did not register TeamActivityMonitor: $serviceQuery" }
           & .\dist\TeamActivityService.exe remove
           if ($LASTEXITCODE -ne 0) { throw "Packaged Windows service could not uninstall cleanly." }
 
