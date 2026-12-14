@@ -41,6 +41,8 @@ async def prepare_upload(
         select(
             Screenshot.device_id, Screenshot.sha256, Screenshot.thumbnail_sha256,
             Screenshot.file_size, Screenshot.thumbnail_size, Screenshot.status,
+            Screenshot.content_type, Screenshot.thumbnail_content_type,
+            Screenshot.width, Screenshot.height,
         ).where(Screenshot.id == screenshot_id)
     )).first()
     # A pause blocks new captures but must not strand screenshots queued before the pause.
@@ -53,6 +55,10 @@ async def prepare_upload(
             or existing.thumbnail_sha256 != payload.thumbnail_sha256.lower()
             or existing.file_size != payload.file_size
             or existing.thumbnail_size != payload.thumbnail_size
+            or existing.content_type != payload.content_type
+            or existing.thumbnail_content_type != payload.thumbnail_content_type
+            or existing.width != payload.width
+            or existing.height != payload.height
         ):
             raise HTTPException(status_code=409, detail="Screenshot ID conflict")
         already_available = existing.status == "available"
@@ -127,9 +133,9 @@ async def upload_image(
 
     body = bytearray()
     async for chunk in request.stream():
-        body.extend(chunk)
-        if len(body) > min(expected_size, maximum_size):
+        if len(body) + len(chunk) > min(expected_size, maximum_size):
             raise HTTPException(status_code=413, detail="Image exceeds prepared size")
+        body.extend(chunk)
     if len(body) != expected_size:
         raise HTTPException(status_code=400, detail="Image length does not match prepared metadata")
     actual_hash = hashlib.sha256(body).hexdigest()
