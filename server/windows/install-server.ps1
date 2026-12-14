@@ -35,6 +35,14 @@ function Read-EnvFile([string]$Path) {
     return $values
 }
 
+function Write-EnvFile([string]$Path, [System.Collections.IDictionary]$Values) {
+    $lines = @()
+    foreach ($key in $Values.Keys) {
+        $lines += "$key=$($Values[$key])"
+    }
+    $lines | Set-Content -Path $Path -Encoding ascii
+}
+
 Assert-Administrator
 $osInfo = Get-CimInstance Win32_OperatingSystem
 if ($osInfo.Caption -match "Windows 10" -and [int]$osInfo.BuildNumber -lt 19045) {
@@ -69,25 +77,60 @@ if (-not $hasPython312) {
 $PythonExe = (& py -3.12 -c "import sys; print(sys.executable)").Trim()
 if (-not (Test-Path $PythonExe)) { throw "Python 3.12 launcher could not locate python.exe." }
 
-# Install PostgreSQL 16 locally. It listens only on loopback; no database port is opened to the LAN.
+# Persist all generated credentials before installing PostgreSQL or creating its role/database.
+# This makes a partially completed installation safe to resume.
 $PgService = Get-Service -Name "postgresql-x64-16" -ErrorAction SilentlyContinue
-$newPostgresInstall = $false
+$newPostgresInstall = -not [bool]$PgService
 $existingConfig = Read-EnvFile $EnvFile
+$hadSavedDbPassword = -not [string]::IsNullOrWhiteSpace($existingConfig["DATABASE_PASSWORD"])
 $PgSuperPassword = $existingConfig["PG_SUPERUSER_PASSWORD"]
-if (-not $PgService) {
-    $newPostgresInstall = $true
+if ($newPostgresInstall -and -not $PgSuperPassword) {
     $PgSuperPassword = New-RandomHex
+} elseif (-not $newPostgresInstall -and -not $PgSuperPassword) {
+    $securePassword = Read-Host "Enter the PostgreSQL postgres-superuser password" -AsSecureString
+    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+    try { $PgSuperPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+}
+$dbPassword = $existingConfig["DATABASE_PASSWORD"]
+if (-not $dbPassword) { $dbPassword = New-RandomHex }
+$appSecret = $existingConfig["APP_SECRET_KEY"]
+if (-not $appSecret) { $appSecret = New-RandomHex }
+$backupDir = $existingConfig["BACKUP_DIR"]
+if (-not $backupDir) {
+    if (Test-Path "D:\") { $backupDir = "D:\TeamActivityMonitorBackups" }
+    else { $backupDir = Join-Path $DataRoot "backups" }
+}
+$envValues = [ordered]@{
+    APP_ENV = if ($existingConfig["APP_ENV"]) { $existingConfig["APP_ENV"] } else { "production" }
+    APP_SECRET_KEY = $appSecret
+    DATABASE_URL = "postgresql+asyncpg://team_activity_app:$dbPassword@127.0.0.1:5432/team_activity"
+    DATABASE_PASSWORD = $dbPassword
+    PG_SUPERUSER_PASSWORD = $PgSuperPassword
+    COOKIE_SECURE = if ($existingConfig["COOKIE_SECURE"]) { $existingConfig["COOKIE_SECURE"] } else { "true" }
+    COOKIE_NAME = if ($existingConfig["COOKIE_NAME"]) { $existingConfig["COOKIE_NAME"] } else { "activity_session" }
+    SESSION_TTL_HOURS = if ($existingConfig["SESSION_TTL_HOURS"]) { $existingConfig["SESSION_TTL_HOURS"] } else { "12" }
+    SERVER_HOST = "127.0.0.1"
+    SERVER_PORT = if ($existingConfig["SERVER_PORT"]) { $existingConfig["SERVER_PORT"] } else { "8765" }
+    MAX_SCREENSHOT_BYTES = if ($existingConfig["MAX_SCREENSHOT_BYTES"]) { $existingConfig["MAX_SCREENSHOT_BYTES"] } else { "100000000" }
+    RETENTION_DAYS = if ($existingConfig["RETENTION_DAYS"]) { $existingConfig["RETENTION_DAYS"] } else { "90" }
+    DEVICE_POLL_SECONDS = if ($existingConfig["DEVICE_POLL_SECONDS"]) { $existingConfig["DEVICE_POLL_SECONDS"] } else { "45" }
+    BACKUP_DIR = $backupDir
+    BACKUP_RETENTION_DAYS = if ($existingConfig["BACKUP_RETENTION_DAYS"]) { $existingConfig["BACKUP_RETENTION_DAYS"] } else { "3" }
+}
+foreach ($key in $existingConfig.Keys) {
+    if ($envValues.Keys -notcontains $key) { $envValues[$key] = $existingConfig[$key] }
+}
+Write-EnvFile $EnvFile $envValues
+$existingConfig = Read-EnvFile $EnvFile
+
+if ($newPostgresInstall) {
     $PgServicePassword = New-RandomHex
     $override = "--mode unattended --unattendedmodeui minimal --superpassword $PgSuperPassword --servicepassword $PgServicePassword --serverport 5432 --disable-components pgAdmin,stackbuilder"
     winget install --id PostgreSQL.PostgreSQL.16 --exact --silent --accept-package-agreements --accept-source-agreements --override $override
     if ($LASTEXITCODE -ne 0) { throw "PostgreSQL 16 installation failed." }
     Refresh-Path
     $PgService = Get-Service -Name "postgresql-x64-16" -ErrorAction SilentlyContinue
-} elseif (-not $PgSuperPassword) {
-    $securePassword = Read-Host "Enter the PostgreSQL postgres-superuser password" -AsSecureString
-    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
-    try { $PgSuperPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
-    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 if (-not $PgService) { throw "PostgreSQL 16 Windows service was not found after installation." }
 if ($PgService.Status -ne "Running") { Start-Service -Name $PgService.Name }
@@ -95,15 +138,15 @@ $Psql = Join-Path $env:ProgramFiles "PostgreSQL\16\bin\psql.exe"
 $Createdb = Join-Path $env:ProgramFiles "PostgreSQL\16\bin\createdb.exe"
 if (-not (Test-Path $Psql)) { throw "PostgreSQL command-line tools were not found at $Psql." }
 
-$dbPassword = $existingConfig["DATABASE_PASSWORD"]
-if (-not $dbPassword) { $dbPassword = New-RandomHex }
 $env:PGPASSWORD = $PgSuperPassword
 try {
     $roleExists = (& $Psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='team_activity_app'").Trim()
+    if ($LASTEXITCODE -ne 0) { throw "Could not query PostgreSQL roles. Check the saved postgres-superuser password." }
     $dbExists = (& $Psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='team_activity'").Trim()
+    if ($LASTEXITCODE -ne 0) { throw "Could not query PostgreSQL databases." }
     if ($roleExists -eq "1") {
-        if (-not $existingConfig["DATABASE_PASSWORD"]) {
-            throw "A team_activity_app role already exists but this installation has no saved credential. Refusing to change an existing database password."
+        if (-not $hadSavedDbPassword) {
+            throw "A team_activity_app role already exists but this installation had no saved credential. Refusing to modify an unrecognized database role."
         }
     } else {
         if ($dbExists -eq "1") {
@@ -115,49 +158,11 @@ try {
     if ($dbExists -ne "1") {
         & $Createdb -h 127.0.0.1 -p 5432 -U postgres -O team_activity_app team_activity
         if ($LASTEXITCODE -ne 0) { throw "Could not create the Team Activity Monitor database." }
-        $newDatabase = $true
-    } else {
-        $newDatabase = $false
     }
     if ($newPostgresInstall) {
         & $Psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -d postgres -c "ALTER SYSTEM SET max_connections = '30'; ALTER SYSTEM SET shared_buffers = '128MB'; ALTER SYSTEM SET work_mem = '4MB'; ALTER SYSTEM SET maintenance_work_mem = '64MB'; ALTER SYSTEM SET effective_cache_size = '512MB';"
         if ($LASTEXITCODE -ne 0) { throw "Could not apply the low-resource PostgreSQL profile." }
     }
-    if (-not $existingConfig["DATABASE_PASSWORD"]) {
-        $secret = New-RandomHex
-        if (Test-Path "D:\") { $backupDir = "D:\TeamActivityMonitorBackups" }
-        else { $backupDir = Join-Path $DataRoot "backups" }
-        $envContent = @(
-            "APP_ENV=production"
-            "APP_SECRET_KEY=$secret"
-            "DATABASE_URL=postgresql+asyncpg://team_activity_app:$dbPassword@127.0.0.1:5432/team_activity"
-            "DATABASE_PASSWORD=$dbPassword"
-            "PG_SUPERUSER_PASSWORD=$PgSuperPassword"
-            "COOKIE_SECURE=true"
-            "COOKIE_NAME=activity_session"
-            "SESSION_TTL_HOURS=12"
-            "SERVER_HOST=127.0.0.1"
-            "SERVER_PORT=8765"
-            "MAX_SCREENSHOT_BYTES=100000000"
-            "RETENTION_DAYS=90"
-            "DEVICE_POLL_SECONDS=45"
-            "BACKUP_DIR=$backupDir"
-            "BACKUP_RETENTION_DAYS=3"
-        )
-        $envContent | Set-Content -Path $EnvFile -Encoding ascii
-    }
-    $envLines = @(Get-Content $EnvFile)
-    $foundPgSuperPassword = $false
-    for ($i = 0; $i -lt $envLines.Count; $i++) {
-        if ($envLines[$i] -match "^PG_SUPERUSER_PASSWORD=") {
-            $envLines[$i] = "PG_SUPERUSER_PASSWORD=$PgSuperPassword"
-            $foundPgSuperPassword = $true
-        }
-    }
-    if (-not $foundPgSuperPassword) {
-        $envLines += "PG_SUPERUSER_PASSWORD=$PgSuperPassword"
-    }
-    $envLines | Set-Content -Path $EnvFile -Encoding ascii
 } finally {
     Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
 }
@@ -168,6 +173,7 @@ if ($newPostgresInstall) {
 $env:PGPASSWORD = $PgSuperPassword
 try {
     $listenAddresses = (& $Psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SHOW listen_addresses").Trim()
+    if ($LASTEXITCODE -ne 0) { throw "Could not verify PostgreSQL network binding." }
     if ($listenAddresses -notmatch "^(localhost|127\.0\.0\.1|::1)(,(localhost|127\.0\.0\.1|::1))*$") {
         throw "PostgreSQL must listen on loopback only. Current listen_addresses: $listenAddresses"
     }
@@ -182,6 +188,7 @@ if (-not (Test-Path $VenvPython)) {
     if ($LASTEXITCODE -ne 0) { throw "Could not create the server virtual environment." }
 }
 & $VenvPython -m pip install --disable-pip-version-check --upgrade pip
+if ($LASTEXITCODE -ne 0) { throw "Could not upgrade pip in the server virtual environment." }
 & $VenvPython -m pip install --disable-pip-version-check -r (Join-Path $InstallRoot "requirements.txt")
 if ($LASTEXITCODE -ne 0) { throw "Server Python dependencies could not be installed." }
 
@@ -191,11 +198,21 @@ Push-Location $InstallRoot
 try {
     & $VenvPython -m alembic upgrade head
     if ($LASTEXITCODE -ne 0) { throw "Database migrations failed." }
-    if ($newDatabase) {
+
+    # Bootstrap the owner whenever the account is absent, including after an interrupted install.
+    $env:PGPASSWORD = $dbPassword
+    try {
+        $ownerExists = (& $Psql -h 127.0.0.1 -p 5432 -U team_activity_app -d team_activity -tAc "SELECT 1 FROM owner_account LIMIT 1").Trim()
+        if ($LASTEXITCODE -ne 0) { throw "Could not check the dashboard owner account." }
+    } finally {
+        Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+    }
+    if ($ownerExists -ne "1") {
         $ownerEmail = Read-Host "Enter the private dashboard owner email"
         & $VenvPython (Join-Path $InstallRoot "scripts\bootstrap_owner.py") --email $ownerEmail
         if ($LASTEXITCODE -ne 0) { throw "Owner account setup failed." }
     }
+
     $service = Get-Service -Name "TeamActivityMonitorServer" -ErrorAction SilentlyContinue
     if (-not $service) {
         & $VenvPython (Join-Path $InstallRoot "windows\service.py") --startup auto install
