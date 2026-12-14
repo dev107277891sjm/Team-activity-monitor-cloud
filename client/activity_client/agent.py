@@ -1,6 +1,5 @@
 import json
 import logging
-import os
 import threading
 from pathlib import Path
 import time
@@ -71,7 +70,6 @@ def capture_loop(interval: int, spool_limit: int) -> None:
     next_tick = time.monotonic()
     last_locked = None
     while True:
-        started = time.monotonic()
         set_state("agent_heartbeat", datetime.now(timezone.utc).isoformat())
         try:
             locked = workstation_locked()
