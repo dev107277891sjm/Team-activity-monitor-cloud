@@ -1,5 +1,6 @@
 import logging
 import os
+import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -25,6 +26,8 @@ class TeamActivityMonitorServerService(win32serviceutil.ServiceFramework):
         data_root = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "TeamActivityMonitor" / "server"
         os.environ["TEAM_ACTIVITY_ENV_FILE"] = str(data_root / ".env")
         os.chdir(server_root)
+        if str(server_root) not in sys.path:
+            sys.path.insert(0, str(server_root))
         data_root.mkdir(parents=True, exist_ok=True)
         log_dir = data_root / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
