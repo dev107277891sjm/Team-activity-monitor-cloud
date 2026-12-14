@@ -6,7 +6,7 @@ The Windows release ZIP contains the server, client executables, and a role-sele
 2. Double-click `windows-installer\Install-TeamActivityMonitor.cmd`.
 3. Approve the Windows administrator prompt.
 4. Choose **Server**, **Client**, or **Both**.
-5. For a server PC, the installer provisions Python 3.12, PostgreSQL 16, the database, the owner account, the Windows server service, daily retention, and daily database backups.
+5. For a server PC, the installer provisions machine-wide Python 3.12, PostgreSQL 16, the database, the owner account, the Windows server service (dependent on PostgreSQL), daily retention, and daily database backups.
 6. For a client PC, the installer enrolls the device using a one-time pairing token from the dashboard.
 
 For your intended two-PC setup:
@@ -18,6 +18,6 @@ For your intended two-PC setup:
 
 The application server binds to 127.0.0.1 only. PostgreSQL also remains local to the server PC. No router port forwarding or public database exposure is required. Do not enable Tailscale Funnel for this private dashboard. Dashboard session cookies use the Secure attribute over Tailscale HTTPS; local access through http://127.0.0.1 is supported as a loopback-only exception.
 
-The installer does not configure Windows power settings. Set the server PC to remain awake while plugged in, and configure a DHCP reservation so the server remains stable on the local network. Tailscale remote access also requires the server PC and client PC to be powered on and connected.
+The daily maintenance tasks are configured to run after a missed schedule when Windows becomes available. The installer does not configure Windows power settings. Set the server PC to remain awake while plugged in, and configure a DHCP reservation so the server remains stable on the local network. Tailscale remote access also requires the server PC and client PC to be powered on and connected.
 
 Backups default to a second drive (D:) when present; otherwise they are stored under ProgramData on the same drive. Configure an external or separate physical drive before production use.
