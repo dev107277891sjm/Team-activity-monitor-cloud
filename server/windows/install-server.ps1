@@ -35,6 +35,15 @@ function Read-EnvFile([string]$Path) {
     return $values
 }
 
+function Wait-ForPostgres([string]$PsqlPath, [int]$Attempts = 30) {
+    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+        $null = & $PsqlPath -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SELECT 1" 2>$null
+        if ($LASTEXITCODE -eq 0) { return }
+        Start-Sleep -Seconds 2
+    }
+    throw "PostgreSQL did not become ready on 127.0.0.1:5432 within $($Attempts * 2) seconds."
+}
+
 Assert-Administrator
 $osInfo = Get-CimInstance Win32_OperatingSystem
 if ($osInfo.Caption -match "Windows 10" -and [int]$osInfo.BuildNumber -lt 19045) {
@@ -99,6 +108,7 @@ $dbPassword = $existingConfig["DATABASE_PASSWORD"]
 if (-not $dbPassword) { $dbPassword = New-RandomHex }
 $env:PGPASSWORD = $PgSuperPassword
 try {
+    Wait-ForPostgres -PsqlPath $Psql
     $roleExists = (& $Psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='team_activity_app'").Trim()
     $dbExists = (& $Psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='team_activity'").Trim()
     if ($roleExists -eq "1") {
@@ -174,10 +184,10 @@ try {
 }
 if ($newPostgresInstall) {
     Restart-Service -Name $PgService.Name -Force
-    Start-Sleep -Seconds 3
 }
 $env:PGPASSWORD = $PgSuperPassword
 try {
+    Wait-ForPostgres -PsqlPath $Psql
     $listenAddresses = (& $Psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SHOW listen_addresses").Trim()
     if ($listenAddresses -notmatch "^(localhost|127\.0\.0\.1|::1)(,(localhost|127\.0\.0\.1|::1))*$") {
         throw "PostgreSQL must listen on loopback only. Current listen_addresses: $listenAddresses"
