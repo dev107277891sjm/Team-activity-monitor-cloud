@@ -1,5 +1,6 @@
 import json
 import os
+import platform
 from activity_client.paths import config_path
 from activity_client.crypto import _protect, _unprotect
 
@@ -42,7 +43,7 @@ def enroll(api_base_url: str, pairing_token: str, device_name: str) -> dict:
             "pairing_token": pairing_token,
             "device_name": device_name,
             "install_id": install_id,
-            "os_version": f"Windows build {__import__('platform').version()}",
+            "os_version": f"Windows build {platform.version()}",
             "client_version": __version__,
         },
         timeout=20,
