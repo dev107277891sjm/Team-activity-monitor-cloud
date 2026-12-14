@@ -3,8 +3,8 @@ $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
-    Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList $arguments -Wait
-    exit
+    $elevatedProcess = Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList $arguments -Wait -PassThru
+    exit $elevatedProcess.ExitCode
 }
 
 $PackageRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
