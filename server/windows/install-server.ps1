@@ -68,7 +68,7 @@ if (-not (Test-Path $PythonExe)) { throw "Python 3.12 launcher could not locate 
 # Install PostgreSQL 16 locally. It listens only on loopback; no database port is opened to the LAN.
 $PgService = Get-Service -Name "postgresql-x64-16" -ErrorAction SilentlyContinue
 $existingConfig = Read-EnvFile $EnvFile
-$PgSuperPassword = $null
+$PgSuperPassword = $existingConfig["PG_SUPERUSER_PASSWORD"]
 if (-not $PgService) {
     $PgSuperPassword = New-RandomHex
     $PgServicePassword = New-RandomHex
@@ -77,7 +77,7 @@ if (-not $PgService) {
     if ($LASTEXITCODE -ne 0) { throw "PostgreSQL 16 installation failed." }
     Refresh-Path
     $PgService = Get-Service -Name "postgresql-x64-16" -ErrorAction SilentlyContinue
-} else {
+} elseif (-not $PgSuperPassword) {
     $securePassword = Read-Host "Enter the PostgreSQL postgres-superuser password" -AsSecureString
     $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
     try { $PgSuperPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
@@ -122,6 +122,7 @@ try {
             "APP_SECRET_KEY=$secret"
             "DATABASE_URL=postgresql+asyncpg://team_activity_app:$dbPassword@127.0.0.1:5432/team_activity"
             "DATABASE_PASSWORD=$dbPassword"
+            "PG_SUPERUSER_PASSWORD=$PgSuperPassword"
             "COOKIE_SECURE=true"
             "COOKIE_NAME=activity_session"
             "SESSION_TTL_HOURS=12"
@@ -134,6 +135,8 @@ try {
             "BACKUP_RETENTION_DAYS=3"
         )
         $envContent | Set-Content -Path $EnvFile -Encoding ascii
+    } elseif (-not $existingConfig["PG_SUPERUSER_PASSWORD"]) {
+        Add-Content -Path $EnvFile -Value "PG_SUPERUSER_PASSWORD=$PgSuperPassword" -Encoding ascii
     }
 } finally {
     Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
