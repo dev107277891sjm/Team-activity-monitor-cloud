@@ -86,8 +86,9 @@ $PgSuperPassword = $existingConfig["PG_SUPERUSER_PASSWORD"]
 if (-not $PgService) {
     $newPostgresInstall = $true
     $PgSuperPassword = New-RandomHex
-    $PgServicePassword = New-RandomHex
-    $override = "--mode unattended --unattendedmodeui minimal --superpassword $PgSuperPassword --servicepassword $PgServicePassword --serverport 5432 --disable-components pgAdmin,stackbuilder"
+    # Include upper/lowercase, a digit and a symbol for Windows local password policies.
+    $PgServicePassword = "Aa1!" + (New-RandomHex)
+    $override = "--mode unattended --unattendedmodeui minimal --superpassword $PgSuperPassword --servicepassword $PgServicePassword --serviceaccount postgres --servicename postgresql-x64-16 --serverport 5432 --disable-components pgAdmin,stackbuilder"
     winget install --id PostgreSQL.PostgreSQL.16 --exact --silent --accept-package-agreements --accept-source-agreements --override $override
     if ($LASTEXITCODE -ne 0) { throw "PostgreSQL 16 installation failed." }
     Refresh-Path
