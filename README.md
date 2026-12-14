@@ -1,62 +1,73 @@
-# Team Activity Monitor Cloud
+# Team Activity Monitor
 
-A private, single-owner Work Activity System with an offline-first Windows desktop client, a lightweight Python cloud service, private S3-compatible image storage, and a password-protected dashboard.
+A private, single-owner work activity system with a Windows desktop capture client, a Windows-hosted Python server, PostgreSQL screenshot storage, and a password-protected web dashboard.
 
-## Approved first-release configuration
+## Target deployment
 
-| Setting | Decision |
-|---|---|
-| Desktop OS | Windows 10/11 |
-| Screenshot interval | 20 seconds |
-| Capture mode | All monitors together, one composite screenshot per interval |
-| Cloud retention | 90 days |
-| Image storage | Private S3-compatible cloud storage |
-| Dashboard access | One private owner account; no public registration |
+The primary deployment is a separate always-on Windows 10 PC in your home or office. No VPS is required.
+
+- Server PC: Windows 10, Python 3.12, FastAPI Windows service, PostgreSQL 16.
+- Client PC: Windows 10/11, interactive screenshot agent and local encrypted offline queue.
+- Remote access: Tailscale Serve provides private HTTPS access to the dashboard and API. Install Tailscale on the server and each client/viewing device, and sign them into the same tailnet.
+- Database: PostgreSQL on the server PC. Original screenshots and thumbnails are stored as binary BYTEA columns in PostgreSQL; no S3 bucket is required.
+- Capture: One composite image of all monitors every 20 seconds.
+- Retention: 90 days for screenshots, thumbnails, screenshot metadata, timeline events, and operational audit records.
+- Accounts: One private owner account; no public registration.
 
 ## Architecture
 
-1. **Windows service supervisor** — starts at boot, records boot and sign-in/sign-out events, supervises the interactive agent, and polls for authorized commands.
-2. **Interactive capture agent** — starts at user sign-in, captures the virtual desktop every 20 seconds, generates thumbnails locally, and stores encrypted files plus queue metadata before attempting upload.
-3. **Cloud API/dashboard** — FastAPI, PostgreSQL, Jinja2 server-rendered HTML, and private S3-compatible object storage.
-4. **Remote management** — device-scoped commands for pause, resume, restart, stop capture, disable/enable, and device revocation. Signed update installation is not yet enabled.
+1. Windows server service starts at boot and serves the FastAPI dashboard/API on 127.0.0.1:8765, connecting to local PostgreSQL. It uses one Uvicorn worker and a small database pool.
+2. PostgreSQL 16 stores owner/device records, timeline events, commands, audit history, screenshot metadata, original image BYTEA, and thumbnail BYTEA.
+3. Tailscale Serve proxies private tailnet HTTPS requests to the loopback-only application. PostgreSQL is never exposed to the LAN or public internet.
+4. Windows capture client starts at user sign-in, captures all monitors, writes encrypted files to a local SQLite-backed queue, and retries uploads after network recovery.
+5. Private dashboard provides login, overview, screenshot gallery, timeline, device enrollment, and remote capture controls.
 
-The Windows service and capture agent are separate because Windows services cannot directly capture the logged-in user's interactive desktop.
+## One-package Windows installer
 
-## Current repository contents
+Download and extract the complete Windows release artifact, then double-click:
 
-- `server/`: FastAPI application, SQLAlchemy models, owner login, device enrollment, screenshot upload/finalize APIs, timeline/gallery/device dashboard, Alembic bootstrap, and retention script.
-- `client/`: Windows capture agent, composite multi-monitor capture, DPAPI-protected local key, encrypted screenshot spool, SQLite queue, retry/backoff synchronization, system-tray controls, Windows service supervisor, and installer/uninstaller scripts.
-- `deployment/`: Docker Compose, Caddy, environment template, S3 lifecycle policy, and systemd retention timer.
-- `.github/workflows/ci.yml`: Python compile and server unit-test workflow.
-- `docs/`: architecture, requirements, security, and phased implementation plan.
+windows-installer\Install-TeamActivityMonitor.cmd
 
-## Quick start — cloud
+Choose Server, Client, or Both. The server installer provisions Python 3.12, PostgreSQL 16, the database, owner account, Windows service, daily retention cleanup, and daily database backups. The client installer registers capture-agent and tray startup tasks.
 
-See [deployment/README.md](deployment/README.md). The deployment requires your own VPS, domain, and private S3-compatible bucket. No cloud credentials or production secrets are committed.
+See windows-installer/README.md for the two-PC setup.
 
-## Quick start — Windows client
+## Remote access and network security
 
-See [client/README.md](client/README.md). Build and test on Windows 10/11. Create a one-time pairing token in the private dashboard, then run the elevated installer.
+- The application binds to loopback only (127.0.0.1:8765).
+- PostgreSQL listens locally and is not exposed to other devices.
+- Tailscale Serve provides an HTTPS URL available only within your tailnet.
+- Install Tailscale on the server, client, and any device used to view the dashboard remotely.
+- Do not configure router port forwarding, expose port 5432, or enable Tailscale Funnel.
+- The server PC must remain powered on and awake for remote access.
 
-## Security and operational boundaries
+## Repository layout
 
-- No public dashboard registration.
-- Dashboard and screenshots require the single owner's authenticated session.
-- S3 bucket must remain private; image access uses short-lived signed URLs.
-- Local screenshot files are encrypted and are retained until the server confirms successful upload.
-- The tray UI has no ordinary Exit item; the supervisor can restart an unexpectedly terminated agent.
-- Local administrators retain standard Windows stop, disable, and uninstall controls. The application does not hide itself or interfere with Task Manager.
-- The dashboard Stop Capture command stops capture but leaves the supervisor available for future remote commands.
-- No keyboard logging, microphone, webcam, or arbitrary remote shell execution.
+- server/: FastAPI application, PostgreSQL models, BYTEA upload/retrieval API, Alembic migrations, Windows service and installer scripts, backup and retention jobs.
+- client/: Windows capture agent, composite multi-monitor capture, DPAPI-protected local key, encrypted screenshot spool, SQLite queue, retry/backoff, tray, Windows service supervisor, and client installer.
+- windows-installer/: one-package role selector and Windows launcher.
+- docs/: architecture, requirements, security, operations, and implementation status.
+- .github/workflows/: Linux CI and Windows client/release package build.
 
-## Retention and capacity
+## Storage planning
 
-Original screenshots, thumbnails, screenshot metadata, activity timeline events, and operational audit events have a 90-day cloud retention policy. S3 lifecycle rules expire image objects; the daily retention script removes matching database rows.
+A 20-second interval creates 180 screenshots per hour: 129,600 screenshots at 8 capture hours/day over 90 days, or 388,800 at 24-hour capture. At an illustrative 500 KB per original image, original images alone require about 64.8 GB or 194.4 GB respectively. Thumbnails, PostgreSQL overhead, WAL, and backups require additional space. Measure actual captures and keep substantial free disk space.
 
-At 20-second intervals, a device creates 180 screenshots/hour. Actual storage depends on monitor count, resolution, desktop content, and lossless encoding. See [docs/implementation-plan.md](docs/implementation-plan.md) for capacity examples.
+Database backups contain screenshot binaries too. The default backup folder uses D: when available; otherwise it uses ProgramData on the same disk. A second physical disk or external backup target is strongly recommended.
 
-## Implementation status
+## Security and limitations
 
-**Initial MVP source and deployment scaffolding have been added on the feature branch.** This is not yet a production-verified release. The repository still requires CI results, Windows 10/11 VM testing, S3 provider compatibility testing, VPS deployment, backup/restore testing, and signed update implementation. The dashboard's Update Client command currently reports that signed updates are not configured; it does not execute arbitrary packages or commands.
+- Screenshots are served only after owner authentication and are marked private/no-store.
+- Uploads are authenticated per device and checked against declared size and SHA-256.
+- The local queue remains encrypted until the server acknowledges successful storage.
+- The client is visible and does not block Task Manager or local administrator controls.
+- No keylogging, microphone, webcam, or arbitrary remote shell execution.
+- Signed client self-update is not enabled until package signing and rollback are implemented.
 
-Do not install this build on a primary workstation until the Windows installer and offline recovery tests have passed.
+## Windows 10 support
+
+Windows 10 standard support ended on 14 October 2025. Use Windows 10 22H2 with eligible Extended Security Updates, or preferably upgrade the server PC to Windows 11 when possible. See Microsoft's Windows 10 ESU information: https://www.microsoft.com/en-gb/windows/extended-security-updates
+
+## Status
+
+The repository is being adapted for the local Windows server architecture. This branch includes the database-backed screenshot API and Windows installation scaffolding. CI, Windows 10 VM installation tests, backup/restore testing, and end-to-end Tailscale connectivity testing are required before production use.

@@ -1,5 +1,3 @@
-import base64
-import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,6 +14,7 @@ def headers(config: dict) -> dict:
 
 def sync_once() -> int:
     config = load_config()
+    api_root = config["api_base_url"].rstrip("/")
     uploaded = 0
     key = load_or_create_fernet_key(data_root() / "spool.key.dpapi")
     now = datetime.now(timezone.utc).isoformat()
@@ -42,8 +41,6 @@ def sync_once() -> int:
                 payload = {
                     "screenshot_id": row["id"], "captured_at": row["captured_at"],
                     "sha256": row["sha256"], "thumbnail_sha256": row["thumbnail_sha256"],
-                    "content_md5": base64.b64encode(hashlib.md5(original, usedforsecurity=False).digest()).decode("ascii"),
-                    "thumbnail_content_md5": base64.b64encode(hashlib.md5(thumbnail, usedforsecurity=False).digest()).decode("ascii"),
                     "file_size": row["file_size"], "thumbnail_size": row["thumbnail_size"],
                     "width": row["width"], "height": row["height"],
                     "monitor_layout": json.loads(row["monitor_layout"]),
@@ -51,30 +48,30 @@ def sync_once() -> int:
                     "thumbnail_content_type": row["thumbnail_content_type"],
                 }
                 prepared = client.post(
-                    config["api_base_url"] + "/api/v1/screenshots/prepare-upload",
+                    api_root + "/api/v1/screenshots/prepare-upload",
                     headers=headers(config), json=payload,
                 )
                 prepared.raise_for_status()
                 targets = prepared.json()
-                client.put(
-                    targets["original_upload_url"], content=original,
-                    headers={"Content-Type": row["content_type"], "x-amz-meta-sha256": row["sha256"],
-                             "Content-MD5": payload["content_md5"]},
-                    timeout=httpx.Timeout(600, connect=10),
-                ).raise_for_status()
-                client.put(
-                    targets["thumbnail_upload_url"], content=thumbnail,
-                    headers={"Content-Type": row["thumbnail_content_type"],
-                             "x-amz-meta-sha256": row["thumbnail_sha256"],
-                             "Content-MD5": payload["thumbnail_content_md5"]},
-                    timeout=httpx.Timeout(600, connect=10),
-                ).raise_for_status()
-                finalized = client.post(
-                    config["api_base_url"] + f"/api/v1/screenshots/{row['id']}/finalize",
-                    headers=headers(config),
-                    json={"sha256": row["sha256"], "thumbnail_sha256": row["thumbnail_sha256"]},
-                )
-                finalized.raise_for_status()
+                if not targets.get("already_available"):
+                    client.put(
+                        api_root + targets["original_upload_url"],
+                        content=original,
+                        headers={**headers(config), "Content-Type": row["content_type"]},
+                        timeout=httpx.Timeout(600, connect=10),
+                    ).raise_for_status()
+                    client.put(
+                        api_root + targets["thumbnail_upload_url"],
+                        content=thumbnail,
+                        headers={**headers(config), "Content-Type": row["thumbnail_content_type"]},
+                        timeout=httpx.Timeout(600, connect=10),
+                    ).raise_for_status()
+                    finalized = client.post(
+                        api_root + f"/api/v1/screenshots/{row['id']}/finalize",
+                        headers=headers(config),
+                        json={"sha256": row["sha256"], "thumbnail_sha256": row["thumbnail_sha256"]},
+                    )
+                    finalized.raise_for_status()
                 with connect() as db:
                     db.execute("DELETE FROM screenshot_queue WHERE id=?", (row["id"],))
                     db.commit()
@@ -106,7 +103,7 @@ def sync_once() -> int:
             } for e in events]}
             try:
                 response = client.post(
-                    config["api_base_url"] + f"/api/v1/devices/{config['device_id']}/events",
+                    api_root + f"/api/v1/devices/{config['device_id']}/events",
                     headers=headers(config), json=body,
                 )
                 response.raise_for_status()

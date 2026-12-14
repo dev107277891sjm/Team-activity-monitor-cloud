@@ -1,297 +1,181 @@
-# System Architecture
+# System Architecture — Local Windows Server
 
-## 1. Approved configuration and design principles
+## 1. Approved deployment
 
-The first release is a private, single-owner Work Activity System.
+The primary deployment is a dedicated Windows 10 PC acting as the server. A separate Windows 10/11 PC runs the desktop capture client. No VPS is required.
 
-| Setting | Approved value |
+| Setting | Decision |
 |---|---|
-| Desktop OS | Windows 10/11 |
-| Capture interval | 20 seconds |
-| Capture mode | All monitors together as one composite image per interval |
-| Cloud retention | 90 days for screenshots, thumbnails, screenshot metadata, and activity timeline events |
-| Image storage | Private S3-compatible object storage |
-| Dashboard | One private owner account; no public registration or multi-user roles |
+| Server OS | Windows 10 22H2 (Windows 11 preferred when available) |
+| Client OS | Windows 10/11 |
+| Screenshot interval | 20 seconds |
+| Capture mode | All connected monitors as one composite image |
+| Live retention | 90 days |
+| Screenshot storage | PostgreSQL BYTEA binary columns |
+| Database | PostgreSQL 16 on the server PC |
+| API/dashboard | Python 3.12, FastAPI, Uvicorn |
+| Server binding | 127.0.0.1:8765 |
+| Remote access | Private Tailscale Serve HTTPS within one tailnet |
+| Dashboard | One private owner account |
+
+The server PC must stay powered on, awake, connected to the network, and have adequate disk space. Use wired Ethernet where practical and configure Windows power settings to prevent sleep while plugged in.
+
+## 2. High-level topology
 
-Design principles:
+    Windows client PC
+      Capture agent + tray + supervisor
+      Encrypted local image spool + SQLite queue
+                 |
+                 | HTTPS through Tailscale tailnet
+                 v
+    Tailscale Serve on server PC
+      Private HTTPS hostname
+                 |
+                 | local reverse proxy
+                 v
+    FastAPI Windows service (127.0.0.1:8765)
+                 |
+                 v
+    PostgreSQL 16 (localhost only)
+      screenshot image_data BYTEA
+      screenshot thumbnail_data BYTEA
+      owner, devices, events, commands, audit
 
-- Offline-first capture: network availability must never gate local capture.
-- At-least-once delivery with idempotent server writes: retries must not create duplicate screenshots.
-- Timestamp integrity: capture time is distinct from upload/receipt time.
-- Low server overhead: image encoding and thumbnail generation happen on the desktop client, not the cloud API.
-- Explicit user control: visible capture state, dashboard controls, and a local administrator emergency stop.
-- Recoverability: reboot, crash, and network interruption must not silently discard queued screenshots.
-- Least privilege: separate desktop capture from cloud API and service-management responsibilities.
-- Single-owner privacy: only the provisioned owner can access the dashboard, device records, events, and screenshots.
+PostgreSQL is never exposed to the LAN or public internet. The API also binds to loopback; remote browser and client traffic reaches it through Tailscale Serve. Do not configure router port forwarding or Tailscale Funnel.
 
-## 2. High-level components
+## 3. Server components
+
+### 3.1 Windows server service
+
+A Python/pywin32 Windows service starts automatically at boot and runs one Uvicorn worker. It:
+- Loads protected configuration from ProgramData.
+- Starts FastAPI on 127.0.0.1:8765.
+- Uses one small async SQLAlchemy connection pool.
+- Writes rotating application logs under ProgramData.
+- Restarts through Windows Service Control Manager recovery actions.
+- Exposes health and readiness endpoints.
 
-### 2.1 Windows service supervisor
+The service does not capture the server PC's desktop. The server and capture client are separate roles unless the owner deliberately installs both on one machine.
+
+### 3.2 PostgreSQL
 
-A small Windows service starts automatically at system boot. Responsibilities:
+PostgreSQL 16 is installed as a Windows service and listens on loopback only. The application uses a dedicated database role rather than the postgres superuser.
 
-- Read/create a stable installation ID and current boot-session identifier.
-- Record system boot and service lifecycle events locally.
-- Coordinate the interactive capture agent after a user session becomes available.
-- Monitor the agent heartbeat and restart it after unexpected failure or termination.
-- Poll the cloud command endpoint at a low frequency.
-- Coordinate signed client updates and safe rollback.
-- Keep a small local command/event queue for offline operation.
+The default resource profile uses a small database pool (3 connections plus at most 2 overflow) and one API worker. No Redis, Celery, Kubernetes, Docker Desktop, or image worker is required.
 
-The service must not capture screenshots itself. Windows session isolation means desktop capture belongs in the logged-in user's interactive session. The interactive agent is launched in that session using a standard per-user logon task/session mechanism; the service supervises it without placing a UI in Session 0.
+### 3.3 Private remote access
 
-Configure normal Windows Service Control Manager startup and recovery actions. Do not use stealth, anti-debugging, process hiding, Task Manager blocking, or mechanisms that defeat an authorized administrator's stop/uninstall action.
+Tailscale Serve proxies HTTPS requests from the owner's tailnet to the local API. The server PC and every remote client/viewing device must be signed into the same tailnet. Tailscale Serve requires HTTPS certificates enabled for the tailnet.
 
-### 2.2 Interactive desktop capture agent
+The desktop client uses the Tailscale HTTPS hostname as its API base URL. The server's own browser may use localhost. If Tailscale is unavailable, remote dashboard access is unavailable, but the client continues queuing screenshots locally.
 
-The capture agent starts at user sign-in and runs in the user's interactive desktop session.
+## 4. Desktop client
 
-Responsibilities:
+The capture agent starts after user sign-in in the interactive Windows session. A small Windows service supervisor starts at boot and supervises the agent. The capture agent:
+- Captures the full virtual desktop every 20 seconds as one composite image.
+- Captures only while the user is signed in and the workstation is unlocked.
+- Generates the original and thumbnail locally.
+- Records UTC capture time, dimensions, monitor geometry, content type, byte sizes, and SHA-256 hashes.
+- Writes encrypted original/thumbnail files and queue metadata before any network attempt.
+- Uses SQLite for durable queue state and DPAPI-protected encryption key material.
+- Uploads oldest pending captures first.
+- Retries after network loss and recovers interrupted work after reboot.
+- Removes local spool files only after the server acknowledges a completed database write.
 
-- Capture all connected monitors together every 20 seconds as one composite virtual-desktop image.
-- Capture only while the user is signed in and the workstation is unlocked.
-- Preserve monitor topology in virtual-desktop pixel coordinates: display bounds, dimensions, and relative positions. Mixed-DPI configurations are part of Windows acceptance testing; the initial metadata does not claim per-monitor DPI values.
-- Handle negative monitor coordinates and gaps in the virtual desktop.
-- Generate a UUID, UTC capture timestamp, monitor metadata, image dimensions, byte size, and SHA-256 digest.
-- Encode the original locally and generate a smaller thumbnail locally.
-- Persist the original image and metadata before attempting network upload.
-- Maintain a durable SQLite queue and encrypted local image spool.
-- Upload pending records oldest-first.
-- Expose visible capture/sync status through a system-tray UI.
-- Stop capture on an authorized dashboard command or local pause action.
+The visible tray shows status and supports local pause/resume. The local administrator retains standard Windows stop and uninstall controls.
 
-One capture interval creates one screenshot record and one composite image, not one record per monitor. The full-resolution original is retained for viewing; the thumbnail is only for gallery previews.
+## 5. Screenshot storage and upload protocol
 
-### 2.3 Cloud API and private dashboard
+### Database schema
 
-A single FastAPI application serves:
+The screenshots table stores metadata and binary image payloads:
+- image_data BYTEA: original compressed composite screenshot.
+- thumbnail_data BYTEA: smaller gallery preview.
+- content_type and thumbnail_content_type.
+- SHA-256 checksums and exact byte sizes.
+- device ID, capture time, upload time, dimensions, monitor layout, and status.
 
-- Owner login/logout and secure session management.
-- One-time device enrollment and device revocation.
-- Screenshot metadata creation and finalization.
-- Short-lived object-storage upload/download URLs.
-- Timeline and gallery queries.
-- Device heartbeat and sync telemetry.
-- Remote command creation and acknowledgement.
-- Signed client release manifest and update metadata.
-- Health and readiness endpoints.
+PostgreSQL BYTEA is a binary column type; it is not a Base64 text string. This avoids Base64's approximately 33% expansion.
 
-Use server-rendered Jinja2 server-rendered templates and a small same-origin JavaScript enhancement for the initial dashboard. This avoids a separate Node/React build, static asset pipeline, and extra runtime service.
+### Upload flow
 
-There is no public account-registration endpoint. Provision the single owner account through a controlled server-side bootstrap command. Device enrollment requires a short-lived, single-use pairing token generated for the owner.
+1. Client captures, compresses, encrypts locally, and commits the screenshot queue row.
+2. Client decrypts the spool file in memory for transport and calls the authenticated prepare-upload endpoint with metadata and hashes.
+3. Server validates the device, capture policy, image type, maximum sizes, screenshot UUID, and metadata consistency. It creates or finds a pending metadata row.
+4. Client PUTs original bytes and thumbnail bytes to two authenticated API endpoints.
+5. Server streams each request body in bounded chunks, checks exact expected length and SHA-256, then stores the binary payload in the corresponding BYTEA column.
+6. Client calls finalize. Server checks that both BYTEA values exist and have the expected lengths, then marks the screenshot available.
+7. Server confirms completion; only then does the client delete the encrypted local spool files and queue row.
 
-### 2.4 Persistence and object storage
+Prepare, upload, and finalize requests are idempotent. A paused device may finish uploads already prepared before the pause, but cannot start new screenshot records.
 
-- **PostgreSQL:** the single owner account, devices, screenshot metadata, timeline events, command queue, client versions, and audit events.
-- **Private S3-compatible object storage:** original composite screenshots and thumbnails.
-- **Local SQLite:** durable offline capture queue and locally pending events.
-- **Local encrypted spool:** image files waiting for successful cloud confirmation.
+### Memory and query efficiency
 
-Image binaries are not stored in PostgreSQL. The database stores object keys and metadata. The bucket has no public-read access.
+- The server does not decode, resize, or recompress uploaded images.
+- Upload request bodies are bounded by the declared size and configured maximum.
+- Gallery, timeline, and screenshot-list queries select metadata columns only; they do not load BYTEA fields.
+- Original-image and thumbnail endpoints select only the requested binary column.
+- Deletes and retention use bulk SQL deletes rather than loading image blobs into Python memory.
 
-## 3. Composite capture and image encoding
+## 6. Offline synchronization
 
-At each 20-second tick:
+The local queue uses pending, uploading, and retry_wait states. At startup, interrupted uploads are reset to retryable state. Retries use bounded exponential backoff. Uploads are oldest-first. Network availability never gates local capture.
 
-1. Check that capture is enabled, the user is signed in, the workstation is unlocked, and local storage has capacity.
-2. Enumerate current monitor geometry and DPI metadata.
-3. Capture the full virtual-desktop bounding rectangle as one composite image, including all connected monitors.
-4. Preserve monitor geometry metadata so the dashboard can explain the layout and the client can handle display topology changes.
-5. Generate the original and a thumbnail locally.
-6. Calculate dimensions, byte size, and SHA-256 digest.
-7. Persist the image to the encrypted spool and insert its queue row in a durable SQLite transaction.
+If the local spool reaches its quota, the client warns and pauses capture instead of deleting pending images. Reconnection triggers synchronization. Offline events keep their original UTC occurred_at time and are uploaded later.
 
-Original image encoding uses lossless WebP where the installed codec is supported, with PNG as a lossless fallback. Thumbnails use WebP. Benchmark representative multi-monitor images for readability, size, and client CPU before release. The original image—not the thumbnail—is used for full-resolution viewing.
+## 7. Timeline and reboot detection
 
-The capture implementation must correctly handle mixed resolutions, mixed DPI scales, portrait displays, negative monitor coordinates, and gaps between monitors. The virtual-desktop image can contain empty space where the Windows display layout contains gaps; monitor metadata preserves the actual layout.
+The client queues:
+- system_boot
+- user_logon and user_logoff
+- workstation_locked and workstation_unlocked
+- service_started and capture_agent_started
+- capture_agent_crashed and capture_agent_restarted
+- network_offline and network_online
+- screenshot_captured and screenshot_uploaded
+- capture_paused and capture_resumed
 
-## 4. Capture upload flow
+The boot event is generated from the Windows boot time/session identifier and queued locally. The dashboard orders events by occurred_at, not receipt time. A clean shutdown event is best effort only.
 
-1. The agent wakes every 20 seconds and captures the composite desktop.
-2. It creates a screenshot UUID and UTC `captured_at` timestamp.
-3. It writes the original to the encrypted local spool and stores a SQLite queue row.
-4. If online, the agent requests an upload authorization from the API.
-5. The API returns a short-lived, narrowly scoped S3-compatible presigned upload URL.
-6. The agent uploads the image directly to object storage.
-7. The agent calls the API finalize endpoint with screenshot ID, object key, size, checksum, and monitor metadata.
-8. The S3-compatible provider validates the signed Content-MD5 header during each PUT. The server checks object sizes and SHA-256 metadata at finalize time, then records the screenshot as available.
-9. The server acknowledges the screenshot ID and checksum.
-10. Only after valid acknowledgement does the agent mark the local row complete and remove the local spool file according to local policy.
+## 8. Dashboard and API security
 
-The API does not proxy, decode, resize, or recompress full-size screenshot bodies. If the network drops at any point, the same screenshot UUID remains queued and can be retried. Upload and finalize operations are idempotent.
+- One owner account, provisioned through a CLI; no public registration.
+- Argon2id password hashing, secure session cookies, CSRF checks, login throttling, and session expiry.
+- Per-device credentials and one-time, short-lived enrollment tokens.
+- All screenshot image routes require the owner's authenticated session.
+- Binary image responses use private/no-store cache headers and nosniff.
+- Device upload endpoints require a device bearer credential and verify SHA-256 and byte length.
+- Remote commands are typed, device-scoped, expiring, and audited.
+- No arbitrary remote shell or Python execution.
+- Signed self-update remains disabled until release signatures and rollback are implemented.
 
-## 5. Offline synchronization
+## 9. Retention, backups, and capacity
 
-### Local queue states
+The daily Windows retention task deletes screenshot rows and their BYTEA data, timeline events, commands, and operational audit records older than 90 days. PostgreSQL reclaims freed pages for reuse through vacuum/autovacuum; deleting old rows does not necessarily shrink the physical database file immediately.
 
-- `pending`
-- `authorizing`
-- `uploading`
-- `finalizing`
-- `uploaded`
-- `retry_wait`
-- `failed_permanent` (only for validated, actionable permanent failures)
+At 20-second intervals:
+- 8 capture hours/day for 90 days: 129,600 screenshots.
+- 24-hour capture for 90 days: 388,800 screenshots.
 
-Every state transition is persisted. On restart, transient states are normalized to retryable states.
+At an illustrative 500 KB average original image, original payload alone is approximately 64.8 GB or 194.4 GB respectively. Thumbnails, database overhead, WAL, and backups require more capacity. Measure actual multi-monitor images and retain ample free disk space.
 
-### Retry policy
+A daily PostgreSQL custom-format backup is scheduled. Backups contain screenshots and can be large; the default backup directory uses D: if present, otherwise ProgramData on the same drive. Configure a separate physical disk or external destination. Backup retention is a separate recovery policy and can temporarily retain screenshots beyond the live 90-day period.
 
-Use exponential backoff with jitter and a bounded maximum interval. Initial schedule: 5s, 10s, 30s, 1m, 5m, then 15m maximum. Network recovery triggers an immediate retry attempt without a busy loop.
+## 10. Windows installation package
 
-Upload the oldest pending captures first. Never delete an unacknowledged image. If the local spool reaches its configured quota, show a visible warning and pause capture rather than silently deleting pending data.
+The combined Windows release artifact contains:
+- Client executables and client installer.
+- Server source, Windows service, and server installer.
+- Root role-selection installer and CMD launcher.
+- Build metadata and SHA-256 checksums.
 
-## 6. Timeline and reboot detection
+The owner selects Server, Client, or Both. Server setup installs Python 3.12 and PostgreSQL 16 through Windows Package Manager if missing, provisions the app database and owner, registers the Windows service, and creates scheduled retention/backup tasks.
 
-The timeline records event time separately from server receipt time.
+## 11. Operational assumptions and risks
 
-Event types include:
-
-- `system_boot`
-- `user_logon`
-- `user_logoff`
-- `workstation_locked`
-- `workstation_unlocked`
-- `service_started`
-- `capture_agent_started`
-- `capture_started`
-- `capture_paused`
-- `capture_resumed`
-- `capture_agent_crashed`
-- `capture_agent_restarted`
-- `network_offline`
-- `network_online`
-- `screenshot_captured`
-- `screenshot_uploaded`
-- `client_update_started`
-- `client_update_completed`
-- `client_update_failed`
-- `remote_command_received`
-- `device_revoked`
-- `system_shutdown` (best effort only; not guaranteed during power loss)
-
-At service startup, compare the current Windows boot-session identifier/boot time with the last locally recorded value. If it changed, create a `system_boot` event. Record user sign-in when the interactive session becomes available. The capture agent records its start and first-capture events.
-
-Persist events locally before upload. Upload them after connectivity returns. The dashboard orders events by `occurred_at`, not `received_at`. This ensures an offline reboot appears at its original time after synchronization.
-
-Cloud timeline events have a 90-day retention period. Account and device registration records remain until explicitly deleted or revoked.
-
-## 7. Remote management command flow
-
-Commands are stored server-side with a unique ID, device ID, validated type/parameters, creation/expiry timestamps, monotonic device sequence, requesting owner, acknowledgement status/result, and audit reference.
-
-The service checks for commands periodically (30–60 seconds initially) and acknowledges each command. Commands are idempotent and expire when no longer safe to execute.
-
-| Command | Behavior |
-|---|---|
-| `pause_capture` | Stop screenshot capture; keep supervisor and sync active. |
-| `resume_capture` | Resume capture in the signed-in session. |
-| `restart_agent` | Gracefully restart the interactive capture agent. |
-| `stop_capture` | Stop capture and the interactive agent; leave the management service available. |
-| `enable_client` | Re-enable capture according to policy. |
-| `disable_client` | Disable capture and prevent agent launch until re-enabled. |
-| `update_client` | Fetch and install a signed, approved release; rollback on failure. |
-| `revoke_device` | Reject future uploads and commands for the device. |
-
-A full stop of the management service cannot receive a remote command. The dashboard must distinguish **Stop Capture** from stopping the supervisor service. The local Windows administrator retains the ability to stop or uninstall the service.
-
-### Update security
-
-Verify a signed release manifest and package signature before installation. Stage the update, validate it, switch versions atomically where practical, and roll back if health checks fail. Never execute arbitrary shell commands received from the dashboard.
-
-## 8. Retention and storage lifecycle
-
-The approved cloud retention period is 90 days for:
-
-- Original composite screenshots.
-- Screenshot thumbnails.
-- Screenshot metadata.
-- Activity timeline events, including boot, sign-in, lock/unlock, capture, upload, network, and client lifecycle events.
-- Command and operational audit history.
-
-Use S3-compatible lifecycle rules to expire objects under original and thumbnail prefixes after 90 days. Use a daily lightweight maintenance command, invoked by a host systemd timer or equivalent scheduler, to delete corresponding expired database rows and event records. Test object and metadata expiry together in a staging bucket.
-
-Local queued images are not subject to cloud expiration until they have been successfully uploaded and acknowledged. Account configuration and device registration records remain until the owner deletes them.
-
-At 20-second intervals, one device generates 180 screenshots/hour. This is 129,600 screenshots over 90 days at an illustrative 8 capture hours/day, or 388,800 at continuous 24-hour capture. At a 500 KB average original size, that is approximately 64.8 GB or 194.4 GB respectively, before thumbnails and storage-provider overhead. Actual storage must be measured from representative multi-monitor captures.
-
-## 9. API outline
-
-### Owner authentication
-- `POST /api/v1/auth/login`
-- `POST /api/v1/auth/logout`
-- `GET /api/v1/auth/session`
-
-There is no public user-registration endpoint. The single owner account is created through a controlled bootstrap command.
-
-### Devices
-- `POST /api/v1/devices/enroll` — requires a short-lived, single-use owner-generated pairing token.
-- `GET /api/v1/devices`
-- `POST /api/v1/devices/{device_id}/heartbeat`
-- `POST /api/v1/devices/{device_id}/revoke`
-
-### Screenshot ingestion
-- `POST /api/v1/screenshots/prepare-upload`
-- `POST /api/v1/screenshots/{screenshot_id}/finalize`
-- `GET /api/v1/screenshots`
-- `GET /api/v1/screenshots/{screenshot_id}`
-- `GET /api/v1/screenshots/{screenshot_id}/download-url`
-- `DELETE /api/v1/screenshots/{screenshot_id}`
-
-### Timeline and commands
-- `POST /api/v1/events/batch`
-- `GET /api/v1/timeline`
-- `GET /api/v1/devices/{device_id}/commands/next`
-- `POST /api/v1/commands/{command_id}/acknowledge`
-- `GET /api/v1/devices/{device_id}/sync-status`
-
-### Client releases and health
-- `GET /api/v1/client/releases/current`
-- `POST /api/v1/client/releases/{release_id}/report`
-- `GET /healthz`
-- `GET /readyz`
-
-All dashboard endpoints require the single owner's authenticated session. All device endpoints require a valid device credential. Screenshot URLs are short-lived and authorized.
-
-## 10. Data model
-
-Initial PostgreSQL tables:
-
-- `owner_account`: one login identity, password hash, account state, timestamps.
-- `devices`: owner, device name, OS/build, install ID, last seen, revocation state, client version.
-- `device_enrollment_tokens`: hashed, short-lived, single-use pairing tokens.
-- `screenshots`: UUID, device ID, captured_at, uploaded_at, original/thumbnail object keys, checksum, size, dimensions, monitor-layout metadata.
-- `activity_events`: event UUID, device ID, event type, occurred_at, received_at, safe metadata.
-- `device_commands`: command UUID, device ID, sequence, type, payload, expiry, status, acknowledgement.
-- `audit_events`: owner action, target, timestamp, request metadata.
-- `client_releases`: version, platform, package location, manifest/signature metadata, release state.
-
-Index screenshots by `(device_id, captured_at DESC)` and timeline events by `(occurred_at DESC)`. Apply 90-day retention to screenshots, timeline events, and operational audit history.
-
-## 11. Dashboard information architecture
-
-- Private login.
-- Overview: capture state, recent activity, pending sync, storage usage, device health.
-- Timeline: composite screenshots and system/session/network events in chronological order.
-- Screenshot gallery: date/time filters, lazy-loaded thumbnails, full-resolution composite viewer.
-- Devices: online/last-seen, client version, sync status, remote controls, revoke.
-- Commands: pending/completed/expired command history.
-- Settings: display timezone, local storage status, retention visibility, security/session settings.
-- No user-management, organization, or public-registration pages.
-
-Screenshots and thumbnails are never exposed through public object URLs. The dashboard requests short-lived signed URLs after authorization.
-
-## 12. Deployment shape and resource target
-
-Initial small deployment:
-
-- One Ubuntu LTS VPS.
-- 1–2 vCPU and 2 GB RAM as the initial planning target, subject to measurement.
-- Caddy for TLS termination and reverse proxy.
-- One FastAPI/Uvicorn application process initially.
-- PostgreSQL with a small bounded connection pool.
-- External private S3-compatible object storage.
-- Docker Compose with restart policies.
-- Daily PostgreSQL backups and tested restore procedure.
-- Daily retention maintenance command.
-
-Do not add Redis, Celery, Kubernetes, a separate frontend server, or a separate image-processing worker to the first release. Revisit only when measured workload requires them.
+- Server PC remains on and awake. If it is powered off or disconnected, remote access stops.
+- Tailscale must be installed and connected on server and client devices for remote access.
+- Client captures continue locally during internet loss and sync later.
+- A single local server is not high availability; disk failure or theft can interrupt service. Maintain external backups.
+- Windows 10 standard support ended on 14 October 2025. Use eligible ESU or upgrade to Windows 11.
+- Before production, test installation, reboot recovery, offline capture, upload retry, restore, retention, and remote access on the actual hardware.

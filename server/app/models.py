@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, Index
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, Index, LargeBinary
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
@@ -55,8 +55,13 @@ class Screenshot(Base):
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    original_key: Mapped[str] = mapped_column(String(700))
-    thumbnail_key: Mapped[str] = mapped_column(String(700))
+    # Legacy object keys remain nullable so an existing pre-BYTEA database can be upgraded.
+    original_key: Mapped[str | None] = mapped_column(String(700), nullable=True)
+    thumbnail_key: Mapped[str | None] = mapped_column(String(700), nullable=True)
+    image_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    thumbnail_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    content_type: Mapped[str] = mapped_column(String(80), default="image/webp")
+    thumbnail_content_type: Mapped[str] = mapped_column(String(80), default="image/webp")
     sha256: Mapped[str] = mapped_column(String(64))
     thumbnail_sha256: Mapped[str] = mapped_column(String(64))
     file_size: Mapped[int] = mapped_column(Integer)

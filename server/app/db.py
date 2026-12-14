@@ -10,7 +10,13 @@ class Base(DeclarativeBase):
 
 engine_options = {"pool_pre_ping": True}
 if settings.database_url.startswith("postgresql"):
-    engine_options.update({"pool_size": 3, "max_overflow": 2})
+    # A single-owner local server does not need a large connection pool.
+    engine_options.update({
+        "pool_size": 3,
+        "max_overflow": 2,
+        "pool_timeout": 15,
+        "pool_recycle": 1800,
+    })
 engine = create_async_engine(settings.database_url, **engine_options)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
 

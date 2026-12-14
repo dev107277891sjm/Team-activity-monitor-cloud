@@ -19,6 +19,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r server/requirements.txt
           pip install pytest pytest-asyncio ruff
+      - name: Apply database migrations against SQLite
+        working-directory: server
+        env:
+          PYTHONPATH: .
+          DATABASE_URL: sqlite+aiosqlite:///./migration-ci.db
+        run: python -m alembic upgrade head
       - name: Run server unit tests
         working-directory: server
         env:
@@ -26,9 +32,9 @@ jobs:
           DATABASE_URL: sqlite+aiosqlite:///./ci.db
         run: pytest -q
       - name: Compile Python sources
-        run: python -m compileall -q server/app server/scripts client/activity_client
-      - name: Detect undefined Python names
-        run: ruff check --select F821 server/app server/scripts client/activity_client
+        run: python -m compileall -q server/app server/scripts server/alembic client/activity_client
+      - name: Detect Python correctness issues
+        run: ruff check --select F821,F401,F841 server/app server/scripts server/alembic client/activity_client
 
       - name: Install minimal desktop runtime dependencies
         run: pip install mss pillow httpx cryptography

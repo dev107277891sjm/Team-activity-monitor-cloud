@@ -6,7 +6,6 @@ def workstation_locked() -> bool:
     if os.name != "nt":
         return False
     user32 = ctypes.windll.user32
-    kernel32 = ctypes.windll.kernel32
     # The secure Winlogon desktop is active while the workstation is locked.
     handle = user32.OpenInputDesktop(0, False, 0x0100)
     if not handle:
