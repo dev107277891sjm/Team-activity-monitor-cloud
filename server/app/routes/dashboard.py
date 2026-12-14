@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timedelta, timezone, date, time
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import select, desc, func
+from sqlalchemy import select, desc, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.models import (
@@ -121,10 +121,9 @@ async def delete_screenshot_from_dashboard(
     owner: OwnerAccount = Depends(current_owner), db: AsyncSession = Depends(get_db),
 ):
     check_csrf(request, csrf_token)
-    row = await db.get(Screenshot, screenshot_id)
-    if row:
+    result = await db.execute(delete(Screenshot).where(Screenshot.id == screenshot_id))
+    if result.rowcount:
         db.add(AuditEvent(id=str(uuid.uuid4()), action="screenshot_deleted", target_id=screenshot_id))
-        await db.delete(row)
         await db.commit()
     return RedirectResponse("/gallery", status_code=303)
 
