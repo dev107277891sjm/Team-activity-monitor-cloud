@@ -5,14 +5,12 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 from app.db import get_db
 from app.models import (
     OwnerAccount, Device, Screenshot, ActivityEvent, DeviceCommand,
     DeviceEnrollmentToken, AuditEvent,
 )
 from app.security import current_owner, digest
-from app.storage import get_storage
 from app.templates import templates
 
 router = APIRouter()
@@ -70,13 +68,15 @@ async def timeline(
 ):
     bounds = day_bounds(day)
     event_query = select(ActivityEvent).order_by(desc(ActivityEvent.occurred_at)).limit(500)
-    shot_query = select(Screenshot).where(Screenshot.status == "available").order_by(desc(Screenshot.captured_at)).limit(500)
+    shot_query = select(
+        Screenshot.id, Screenshot.captured_at, Screenshot.width, Screenshot.height
+    ).where(Screenshot.status == "available").order_by(desc(Screenshot.captured_at)).limit(500)
     if bounds:
         start, end = bounds
         event_query = event_query.where(ActivityEvent.occurred_at >= start, ActivityEvent.occurred_at < end)
         shot_query = shot_query.where(Screenshot.captured_at >= start, Screenshot.captured_at < end)
     events = (await db.scalars(event_query)).all()
-    shots = (await db.scalars(shot_query)).all()
+    shots = (await db.execute(shot_query)).all()
     items = [{"kind": "event", "at": e.occurred_at, "title": e.event_type.replace("_", " ").title(),
               "details": e.details, "id": e.id} for e in events]
     items += [{"kind": "screenshot", "at": s.captured_at, "title": "Screenshot captured",
@@ -95,18 +95,19 @@ async def gallery(
 ):
     page = max(1, page)
     bounds = day_bounds(day)
-    query = select(Screenshot).where(Screenshot.status == "available")
+    query = select(
+        Screenshot.id, Screenshot.captured_at, Screenshot.width, Screenshot.height
+    ).where(Screenshot.status == "available")
     if bounds:
         start, end = bounds
         query = query.where(Screenshot.captured_at >= start, Screenshot.captured_at < end)
-    rows = (await db.scalars(
+    rows = (await db.execute(
         query.order_by(desc(Screenshot.captured_at)).offset((page - 1) * 60).limit(60)
     )).all()
-    storage = get_storage()
     cards = [{
         "id": row.id, "captured_at": row.captured_at, "width": row.width, "height": row.height,
-        "thumbnail_url": storage.presign_get(row.thumbnail_key),
-        "original_url": storage.presign_get(row.original_key),
+        "thumbnail_url": f"/api/v1/screenshots/{row.id}/thumbnail",
+        "original_url": f"/api/v1/screenshots/{row.id}/image",
     } for row in rows]
     return templates.TemplateResponse(request, "gallery.html", {
         "owner": owner, "screenshots": cards, "page": page, "day": day,
@@ -122,9 +123,6 @@ async def delete_screenshot_from_dashboard(
     check_csrf(request, csrf_token)
     row = await db.get(Screenshot, screenshot_id)
     if row:
-        storage = get_storage()
-        await run_in_threadpool(storage.delete, row.original_key)
-        await run_in_threadpool(storage.delete, row.thumbnail_key)
         db.add(AuditEvent(id=str(uuid.uuid4()), action="screenshot_deleted", target_id=screenshot_id))
         await db.delete(row)
         await db.commit()
