@@ -1,5 +1,4 @@
 import getpass
-import platform
 from urllib.parse import urlparse
 from activity_client.config import enroll
 
