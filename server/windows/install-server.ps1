@@ -63,19 +63,33 @@ if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
     throw "Windows Package Manager (winget) is required. Install App Installer from Microsoft Store, then rerun setup."
 }
 
-# Install a supported Python runtime only if Python 3.12 is not already available.
-$hasPython312 = $false
-if (Get-Command py.exe -ErrorAction SilentlyContinue) {
-    & py -3.12 -c "import sys" *> $null
-    $hasPython312 = ($LASTEXITCODE -eq 0)
+# The Windows service runs as LocalSystem, so Python must be installed machine-wide.
+$PythonExe = $null
+$MachinePython = Join-Path $env:ProgramFiles "Python312\python.exe"
+if (Test-Path $MachinePython) {
+    $PythonExe = $MachinePython
+} elseif (Get-Command py.exe -ErrorAction SilentlyContinue) {
+    $candidate = (& py -3.12 -c "import sys; print(sys.executable)" 2>$null).Trim()
+    if ($LASTEXITCODE -eq 0 -and $candidate.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
+        $PythonExe = $candidate
+    }
 }
-if (-not $hasPython312) {
-    winget install --id Python.Python.3.12 --exact --silent --accept-package-agreements --accept-source-agreements
-    if ($LASTEXITCODE -ne 0) { throw "Python 3.12 installation failed." }
+if (-not $PythonExe) {
+    winget install --id Python.Python.3.12 --exact --scope machine --silent --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) { throw "Machine-wide Python 3.12 installation failed." }
     Refresh-Path
+    if (Test-Path $MachinePython) {
+        $PythonExe = $MachinePython
+    } elseif (Get-Command py.exe -ErrorAction SilentlyContinue) {
+        $candidate = (& py -3.12 -c "import sys; print(sys.executable)" 2>$null).Trim()
+        if ($LASTEXITCODE -eq 0 -and $candidate.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
+            $PythonExe = $candidate
+        }
+    }
 }
-$PythonExe = (& py -3.12 -c "import sys; print(sys.executable)").Trim()
-if (-not (Test-Path $PythonExe)) { throw "Python 3.12 launcher could not locate python.exe." }
+if (-not $PythonExe -or -not (Test-Path $PythonExe)) {
+    throw "A machine-wide 64-bit Python 3.12 installation is required for the Windows server service."
+}
 
 # Persist all generated credentials before installing PostgreSQL or creating its role/database.
 # This makes a partially completed installation safe to resume.
@@ -230,6 +244,8 @@ try {
         if ($service.Status -eq "Running") { Stop-Service -Name $service.Name -Force }
     }
     Set-Service -Name "TeamActivityMonitorServer" -StartupType Automatic
+    sc.exe config TeamActivityMonitorServer depend= postgresql-x64-16 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not configure the server service to wait for PostgreSQL." }
     sc.exe failure TeamActivityMonitorServer reset= 86400 actions= restart/5000/restart/15000/restart/60000 | Out-Null
     Start-Service -Name "TeamActivityMonitorServer"
 } finally {
@@ -241,16 +257,18 @@ $BackupDirectory = (Read-EnvFile $EnvFile)["BACKUP_DIR"]
 New-Item -ItemType Directory -Force -Path $BackupDirectory | Out-Null
 icacls $BackupDirectory /inheritance:r | Out-Null
 icacls $BackupDirectory /grant:r "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F" | Out-Null
-$RetentionAction = New-ScheduledTaskAction -Execute $VenvPython -Argument "`"$InstallRoot\scripts\run_retention.py`"" -WorkingDirectory $InstallRoot
+$PowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+$RetentionScript = Join-Path $InstallRoot "windows\run-retention.ps1"
+$RetentionAction = New-ScheduledTaskAction -Execute $PowerShell -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$RetentionScript`"" -WorkingDirectory $InstallRoot
 $RetentionTrigger = New-ScheduledTaskTrigger -Daily -At 3:15AM
 $SystemPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-Register-ScheduledTask -TaskName "TeamActivityMonitorRetention" -Action $RetentionAction -Trigger $RetentionTrigger -Principal $SystemPrincipal -Force | Out-Null
+$TaskSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName "TeamActivityMonitorRetention" -Action $RetentionAction -Trigger $RetentionTrigger -Principal $SystemPrincipal -Settings $TaskSettings -Force | Out-Null
 
-$PowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 $BackupScript = Join-Path $InstallRoot "windows\backup-postgres.ps1"
 $BackupAction = New-ScheduledTaskAction -Execute $PowerShell -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$BackupScript`" -BackupDirectory `"$BackupDirectory`""
 $BackupTrigger = New-ScheduledTaskTrigger -Daily -At 2:30AM
-Register-ScheduledTask -TaskName "TeamActivityMonitorBackup" -Action $BackupAction -Trigger $BackupTrigger -Principal $SystemPrincipal -Force | Out-Null
+Register-ScheduledTask -TaskName "TeamActivityMonitorBackup" -Action $BackupAction -Trigger $BackupTrigger -Principal $SystemPrincipal -Settings $TaskSettings -Force | Out-Null
 
 Write-Host ""
 Write-Host "Team Activity Monitor server installed."
