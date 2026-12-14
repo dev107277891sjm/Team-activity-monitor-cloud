@@ -35,9 +35,9 @@ The login cookie is Secure for HTTPS dashboard access through Tailscale Serve. L
 
 ## Retention and backups
 
-A Windows Scheduled Task runs server/scripts/run_retention.py daily and deletes screenshots, timeline events, commands, and operational audit records older than 90 days.
+A Windows Scheduled Task runs server/windows/run-retention.ps1 daily as SYSTEM; the wrapper explicitly loads the protected ProgramData environment file before invoking server/scripts/run_retention.py. Missed runs start when Windows becomes available. It deletes screenshots, timeline events, commands, and operational audit records older than 90 days.
 
-A second scheduled task runs server/windows/backup-postgres.ps1 daily and retains a 3-day rolling set of compressed PostgreSQL backups. Backups contain screenshot bytes and may be large. The backup retention window is separate from the 90-day live-data retention policy.
+A second scheduled task runs server/windows/backup-postgres.ps1 daily and retains a 3-day rolling set of compressed PostgreSQL backups. Each dump is validated before being moved into the backup set, and missed runs start when Windows becomes available. Backups contain screenshot bytes and may be large. The backup retention window is separate from the 90-day live-data retention policy.
 
 ## Uninstall
 
