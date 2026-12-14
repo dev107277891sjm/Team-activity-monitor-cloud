@@ -46,6 +46,16 @@ jobs:
             $path = Join-Path "dist" $name
             if (-not (Test-Path $path)) { throw "Missing build output: $path" }
           }
+          & .\dist\TeamActivityAgent.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "Packaged desktop agent failed its CLI startup check." }
+          & .\dist\TeamActivityService.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows service failed its CLI startup check." }
+          & .\dist\TeamActivityService.exe --startup auto install
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows service could not register with Service Control Manager." }
+          $installedService = Get-Service -Name "TeamActivityMonitor" -ErrorAction SilentlyContinue
+          if (-not $installedService) { throw "Service Control Manager did not register TeamActivityMonitor." }
+          & .\dist\TeamActivityService.exe remove
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows service could not uninstall cleanly." }
 
       - uses: actions/setup-python@v5
         with:
