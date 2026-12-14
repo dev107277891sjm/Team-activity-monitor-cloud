@@ -27,13 +27,13 @@ Tailscale Serve keeps the dashboard within your tailnet and provides HTTPS. No r
 - Reserve a stable LAN address in the router if needed for local administration; the tailnet hostname is used for remote access.
 - Keep Windows 10 22H2 updated and enrolled in eligible Extended Security Updates, or upgrade to Windows 11.
 - Monitor free disk space. The database stores original screenshots and thumbnails as PostgreSQL BYTEA values.
-- Configure a second physical disk or external target for database backups. The installer uses D: if available; otherwise backups are on the system disk and do not protect against disk failure.
+- Configure a second physical disk or external target for database backups, and enable BitLocker on both volumes. The installer uses D: if available; otherwise backups are on the system disk and do not protect against disk failure.
 
 ## Retention and backups
 
 A Windows Scheduled Task runs server/scripts/run_retention.py daily and deletes screenshots, timeline events, commands, and operational audit records older than 90 days.
 
-A second scheduled task runs server/windows/backup-postgres.ps1 daily and retains a short rolling set of compressed PostgreSQL backups. Backups contain screenshot bytes and may be large. The backup retention window is separate from the 90-day live-data retention policy.
+A second scheduled task runs server/windows/backup-postgres.ps1 daily and retains a 3-day rolling set of compressed PostgreSQL backups. Backups contain screenshot bytes and may be large. The backup retention window is separate from the 90-day live-data retention policy.
 
 ## Uninstall
 
