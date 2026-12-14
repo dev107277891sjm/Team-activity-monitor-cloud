@@ -1,194 +1,167 @@
-# Product Requirements and Acceptance Criteria
+# Product Requirements and Acceptance Criteria — Local Windows Server
 
 ## 1. Scope and approved configuration
 
-The first release is a private, single-owner Work Activity System. It captures the owner's Windows desktop, queues data offline, synchronizes to cloud storage, and displays the history through a password-protected dashboard.
+The first release is a private, single-owner Work Activity System. A dedicated Windows 10 PC hosts the server and database. One or more Windows 10/11 client PCs capture their own interactive desktops and synchronize to that server.
 
 | Setting | Approved value |
 |---|---|
-| Desktop OS | Windows 10/11 |
+| Server OS | Windows 10 22H2 (Windows 11 preferred) |
+| Client OS | Windows 10/11 |
 | Screenshot interval | 20 seconds |
 | Capture mode | All monitors together as one composite image |
-| Cloud retention | 90 days |
-| Image storage | Private S3-compatible object storage |
-| Dashboard access | One private owner account only |
+| Live retention | 90 days |
+| Screenshot storage | PostgreSQL BYTEA |
+| Database | PostgreSQL 16 on local server PC |
+| API/dashboard | Python 3.12 + FastAPI |
+| Remote access | Private Tailscale Serve HTTPS |
+| Dashboard access | One private owner account |
 
-Cross-platform desktop support, multi-user accounts, and public registration are out of scope for the first release.
+No VPS, S3-compatible bucket, public dashboard registration, or public database endpoint is required for the primary deployment.
 
-## 2. Desktop client requirements
+## 2. Server requirements
+
+- Run the Python FastAPI application as a Windows service with automatic startup and recovery.
+- Run PostgreSQL 16 as a Windows service, listening on loopback only.
+- Bind the API to 127.0.0.1:8765 by default.
+- Use one Uvicorn worker and a small bounded database connection pool.
+- Store original screenshots and thumbnails in PostgreSQL BYTEA columns.
+- Store database credentials and app secrets in an ACL-restricted ProgramData environment file.
+- Install Python 3.12 and PostgreSQL 16 automatically when absent, using Windows Package Manager.
+- Create a dedicated application database role; do not run the application as postgres superuser.
+- Create a single owner account through the installer/CLI.
+- Run 90-day retention cleanup and database backup as scheduled Windows tasks.
+- Rotate server logs and expose liveness/readiness endpoints.
+- Do not require Docker Desktop, WSL2, a VPS, or an S3 bucket.
+
+## 3. Network and remote access requirements
+
+- Remote access is private to the owner's Tailscale tailnet.
+- Tailscale Serve proxies HTTPS requests to the loopback API.
+- The server and every remote client/viewing device must be signed into the same tailnet.
+- Do not expose PostgreSQL to LAN or public internet.
+- Do not configure router port forwarding or Tailscale Funnel.
+- If the server PC or internet connection is unavailable, remote dashboard access is unavailable; clients continue local offline queuing.
+- The owner can use localhost on the server PC for local administration.
+
+## 4. Desktop client requirements
 
 ### Capture
 
 - Capture one composite image of the complete Windows virtual desktop every 20 seconds.
 - Include all connected monitors in one screenshot record per interval.
-- Preserve monitor geometry, resolution, relative positions, rotation, and DPI metadata where available.
-- Handle mixed resolutions, mixed DPI scales, portrait displays, negative monitor coordinates, and gaps in the virtual desktop.
+- Preserve monitor geometry and handle mixed resolutions, portrait displays, negative coordinates, and gaps in the virtual desktop.
 - Preserve original capture timestamps in UTC.
 - Store screenshot UUID, checksum, dimensions, byte size, and monitor-layout metadata.
 - Generate a smaller thumbnail locally.
 - Capture only while the user is signed in and the workstation is unlocked.
 - Pause capture when Windows is locked or the user signs out.
-- Provide a visible capture indicator and a local pause control.
+- Provide a visible capture indicator and local pause control.
 - Do not collect keyboard input, microphone, webcam, credentials, or unrelated sensor data.
-
-### Image format and processing
-
-- Prefer lossless WebP for original composite screenshots where the installed codec is supported.
-- Use PNG as the lossless fallback.
-- Generate WebP thumbnails locally.
-- Benchmark representative multi-monitor captures for readability, size, and client CPU before release.
-- Preserve the original for full-resolution viewing; gallery thumbnails must not replace originals.
-- Do not decode, resize, or recompress original images on the cloud API upload path.
 
 ### Offline-first storage
 
 - Persist the image locally before network activity.
 - Use SQLite for the durable queue and an encrypted local spool for image files.
-- Continue capture during internet loss while the user is signed in and the workstation is unlocked.
-- Retry upload with exponential backoff and jitter.
+- Continue capture during internet loss while signed in and unlocked.
+- Retry upload with bounded exponential backoff.
 - Resume pending uploads after agent crash, service restart, or Windows reboot.
 - Upload oldest pending items first.
-- Use stable screenshot UUIDs and idempotent finalize requests.
+- Use stable screenshot UUIDs and idempotent server writes.
 - Delete a local image only after server confirmation.
-- Notify and pause safely when local storage quota is reached; never silently discard pending screenshots.
+- Warn and pause safely when local storage quota is reached; never silently discard pending screenshots.
 
-### Startup and process lifecycle
+### Startup and lifecycle
 
 - Install a Windows service configured for automatic startup at boot.
-- Start the interactive capture agent after user sign-in using a standard per-user logon/session mechanism.
-- The service records boot and session events, manages the agent, and receives remote commands.
-- Restart the capture agent after unexpected crash or termination using standard service-supervisor recovery.
-- The tray UI has no ordinary Exit option.
-- The client remains visible and documented; do not hide it or interfere with Task Manager.
-- The local Windows administrator must retain an emergency stop, disable, and uninstall path.
-- On user sign-out or workstation lock, pause capture and record the corresponding event.
-- On next sign-in/unlock, resume according to the saved policy.
+- Start the interactive capture agent after user sign-in using a standard per-user task/session mechanism.
+- The service supervises the interactive agent and records boot/session events.
+- Restart the agent after unexpected failure using standard service-supervisor recovery.
+- Keep the client visible and documented; do not hide it or interfere with Task Manager.
+- The local Windows administrator retains an emergency stop, disable, and uninstall path.
 
-### Remote management
+## 5. Screenshot storage API
 
-- Pause and resume capture.
-- Restart the interactive agent.
-- Stop the capture agent while keeping the management service available.
-- Disable and re-enable capture.
-- Install signed client updates with rollback.
-- Revoke a device.
-- Record every command, actor, request time, expiry, result, and acknowledgement.
-- Commands must be authenticated, validated, idempotent, device-scoped, and expiring.
-- Do not support arbitrary remote shell execution.
-- A full management-service stop cannot receive remote commands; the dashboard must distinguish it from stopping capture.
+- The client prepares a screenshot record with UUID, capture time, sizes, image types, dimensions, monitor layout, and SHA-256 hashes.
+- The server creates a pending screenshot row and returns upload endpoints.
+- The client uploads original and thumbnail bytes through device-authenticated PUT endpoints.
+- The server enforces maximum size, exact byte length, supported MIME type, and SHA-256.
+- The server stores original and thumbnail bytes in separate BYTEA columns.
+- Finalize marks a screenshot available only when both binary values exist and match expected sizes.
+- Image retrieval requires the owner's authenticated session.
+- Gallery/timeline queries must not select or load image binary columns.
+- Manual deletion and 90-day retention remove both binary values with their metadata.
 
-## 3. Timeline requirements
+## 6. Timeline requirements
 
-The dashboard timeline must include:
+The timeline includes system boot, user sign-in/sign-out, workstation lock/unlock, service start, capture-agent lifecycle, network offline/online, screenshot captured/uploaded, client updates, remote commands, and device revocation.
 
-- System boot/reboot.
-- User sign-in and sign-out.
-- Workstation lock and unlock.
-- Service start.
-- Capture agent start/restart.
-- Capture started/paused/resumed.
-- Network offline/online.
-- Screenshot captured/uploaded.
-- Client update.
-- Remote management commands and device revocation.
+Every event stores occurred_at and received_at. The UI orders by occurred_at. Events created offline appear at their original time after synchronization.
 
-Every event stores `occurred_at` and `received_at`. The UI orders by `occurred_at`. Events created offline must appear at their original time after synchronization.
+A boot event is generated by comparing the current Windows boot-session identifier/boot time with the last locally stored identifier. A shutdown event is best effort only.
 
-A boot event is generated by comparing the current Windows boot-session identifier/boot time with the last locally stored identifier. A shutdown event is best-effort only; the system must not depend on a clean shutdown notification to detect the next reboot.
+## 7. Dashboard and account requirements
 
-## 4. Cloud retention and storage requirements
+- One owner account only; no public registration.
+- Argon2id password hashing, secure session cookies, CSRF protection, login rate limiting, and session expiration.
+- Short-lived single-use device pairing tokens and per-device credentials.
+- Overview with device status, recent events, screenshot count, pending sync, and storage status.
+- Timeline with system-event markers and UTC date filters.
+- Screenshot gallery with date filters, lazy-loaded thumbnails, and full-resolution viewer.
+- Device management with enrollment, capture controls, revocation, and command history.
+- Manual screenshot deletion and audit record.
+- All screenshot responses require owner authentication and use private/no-store cache headers.
 
-The cloud retention period is 90 days for:
+## 8. Retention and backup requirements
 
-- Original composite screenshots.
-- Screenshot thumbnails.
-- Screenshot metadata.
-- Activity timeline events.
-- Command and operational audit history.
+- Live screenshots, thumbnails, screenshot metadata, timeline events, commands, and operational audit records: 90 days.
+- Run daily Windows scheduled retention cleanup.
+- Use PostgreSQL autovacuum to reclaim deleted storage pages for reuse.
+- Back up the database daily in PostgreSQL custom format.
+- Retain a short rolling set of backups; configure an external/separate physical backup drive.
+- Backups contain screenshot BYTEA data and can be large.
+- Backup retention is separate from live 90-day retention.
+- Test restore before relying on the server.
 
-Requirements:
+## 9. Installation requirements
 
-- Configure S3-compatible lifecycle expiration for original and thumbnail object prefixes at 90 days.
-- Run a daily lightweight database maintenance job to delete corresponding expired screenshot metadata, timeline events, and operational audit records.
-- Test object expiration and metadata cleanup together in staging.
-- Manual deletion must remove both original and thumbnail objects and their metadata.
-- Keep account configuration and device registration records until the owner explicitly deletes them.
-- Do not apply cloud expiration to unacknowledged local queue items.
-- Clean up abandoned multipart uploads and temporary objects.
+The combined Windows package offers Server, Client, or Both installation modes.
 
-### Capacity planning
+Server mode installs Python 3.12, PostgreSQL 16, database role/database, environment file, migrations, owner account, Windows service, retention task, and backup task.
 
-One composite capture every 20 seconds produces 180 screenshots/hour. That is 129,600 screenshots over 90 days at an illustrative 8 capture hours/day, or 388,800 at continuous 24-hour capture.
+Client mode installs the capture agent, service supervisor, tray, encrypted spool and SQLite queue, enrollment, and automatic startup tasks.
 
-At a 500 KB average original size, approximate original storage is 64.8 GB at 8 hours/day or 194.4 GB at 24 hours/day, before thumbnails and provider overhead. Actual size depends on monitor resolution, display content, and lossless encoding. Measure representative captures before final storage-budget approval.
+## 10. Acceptance tests
 
-## 5. Private dashboard and account requirements
+1. Install server on a clean Windows 10 22H2 VM.
+2. Verify PostgreSQL and API start automatically after reboot.
+3. Verify API listens only on 127.0.0.1 and PostgreSQL is not exposed to LAN.
+4. Install client on a separate Windows 10/11 VM and enroll via Tailscale HTTPS.
+5. Capture all monitors as one composite screenshot every 20 seconds.
+6. Verify mixed monitor resolutions, portrait displays, negative coordinates, and virtual desktop gaps.
+7. Lock Windows: capture pauses and a lock event is recorded.
+8. Unlock Windows: capture resumes according to policy.
+9. Disconnect network for at least 30 minutes: screenshots continue to queue locally.
+10. Restore network: queued screenshots upload oldest-first without duplicates.
+11. Interrupt upload: retry completes and checksum validation succeeds.
+12. Reboot client while offline: boot and sign-in events synchronize later with original timestamps.
+13. Terminate capture agent unexpectedly: supervisor restarts it.
+14. Fill local spool to quota: client warns and pauses without deleting pending data.
+15. Pause capture remotely: existing queued uploads can finish, but new captures are rejected.
+16. Attempt unauthenticated screenshot download: access is denied.
+17. Verify gallery and timeline metadata queries do not load BYTEA fields.
+18. Verify 90-day cleanup removes old screenshot binary data and related records.
+19. Restore a database backup onto a test PostgreSQL instance and verify screenshots can be viewed.
+20. Verify local administrators can stop/uninstall software using standard Windows controls.
 
-- One owner account only.
-- No public user registration endpoint.
-- Provision the owner account through a controlled server-side bootstrap command.
-- Use Argon2id password hashing.
-- HTTPS for all client and browser communication.
-- Secure, HttpOnly, SameSite session cookies.
-- CSRF protection for state-changing browser requests.
-- Login rate limiting and session expiration.
-- Optional TOTP MFA.
-- Provide a controlled server-side account recovery/reset procedure.
-- Per-device credentials, short-lived enrollment tokens, and device revocation.
-- Screenshot gallery with date/time filters.
-- Full-size composite screenshot viewer and authenticated download.
-- Timeline with distinct system-event markers.
-- Device health, last-seen, client version, and pending sync status.
-- Remote management command history.
-- Retention visibility and manual screenshot deletion.
-- Audit trail for sensitive dashboard actions.
-- No user-management, organization, or role-management interface.
+## 11. Out of scope
 
-## 6. Server efficiency requirements
-
-- API must not proxy, decode, or recompress original screenshots.
-- Client generates original encoding and thumbnails before upload.
-- Use direct, short-lived object-storage upload URLs.
-- Use async I/O and bounded database connection pooling.
-- Use server-rendered templates and HTMX for the first release.
-- Avoid Redis, Celery, Kubernetes, and extra services until measured load justifies them.
-- No continuous WebSocket connection is required.
-- Heartbeats should be infrequent; command polling should be lightweight.
-- Paginate screenshot queries and lazy-load images.
-- Use S3 lifecycle rules for object expiration and a daily lightweight job for database cleanup.
-- Measure idle and upload-period CPU/RAM during acceptance testing.
-
-## 7. Reliability and security acceptance tests
-
-1. Capture one composite image containing all connected monitors every 20 seconds while signed in and unlocked.
-2. Verify mixed resolutions, DPI scales, portrait monitors, negative coordinates, and gaps in the virtual desktop.
-3. Lock Windows: capture pauses and a lock event is recorded.
-4. Unlock Windows: capture resumes according to policy.
-5. Disconnect the network for at least 30 minutes: screenshots continue to queue locally.
-6. Restore the network: queued screenshots upload oldest-first without duplicates.
-7. Kill the capture agent unexpectedly: the supervisor restarts it and records the event.
-8. Reboot Windows while offline: boot and sign-in events synchronize later with correct original timestamps.
-9. Interrupt an upload: retry completes without a duplicate screenshot.
-10. Restart the agent during pending uploads: the queue recovers.
-11. Fill the local spool to its configured quota: the app warns and pauses safely without deleting queued data.
-12. Send a remote pause command: capture stops and the management service remains reachable.
-13. Send a remote resume command: capture resumes after acknowledgement.
-14. Install an invalid or unsigned update: it is rejected.
-15. Revoke a device: its subsequent API requests are denied.
-16. Attempt dashboard access without authentication: access is denied.
-17. Attempt to fetch a screenshot using an expired or unauthorized URL: access is denied.
-18. Verify no second owner account can be registered through a public endpoint.
-19. Verify original objects, thumbnails, screenshot metadata, and timeline events expire at 90 days in staging.
-20. Verify local administrators can stop or uninstall the software using standard Windows controls.
-
-## 8. Out of scope for the first release
-
-- Multi-user organizations, roles, and public registration.
-- Employee surveillance or hidden monitoring.
-- Blocking Task Manager or preventing an authorized administrator from stopping software.
+- VPS or public cloud hosting for the primary deployment.
+- S3-compatible screenshot storage.
+- Multi-user organizations and public registration.
+- Hidden monitoring or preventing authorized administrator control.
 - Keylogging, audio recording, webcam recording, or credential capture.
-- OCR, AI activity classification, productivity scoring, or application usage analytics.
+- OCR, AI activity classification, productivity scoring, or application analytics.
 - Arbitrary remote shell execution.
 - Native mobile applications.
-- Linux/macOS desktop agents.
-- High-availability clusters and Kubernetes.
+- High-availability clusters.
