@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Screenshots · Team Activity Monitor{% endblock %}
 {% block content %}
-<div class="page-heading"><div><div class="eyebrow">CAPTURE HISTORY</div><h1>Screenshots</h1><p class="muted">One composite image for all connected monitors, captured every 20 seconds.</p></div></div>
+<div class="page-heading"><div><div class="eyebrow">CAPTURE HISTORY</div><h1>Screenshots</h1><p class="muted">One composite image for all connected monitors, captured every 20 seconds. Images are served from the private database after authentication.</p></div></div>
 <section class="panel">
 <form method="get" action="/gallery" class="filter-bar"><label>UTC date <input type="date" name="day" value="{{ day or '' }}"></label><button class="primary" type="submit">Filter</button>{% if day %}<a class="button secondary" href="/gallery">Clear</a>{% endif %}</form>
 {% if screenshots %}<div class="gallery-grid">{% for shot in screenshots %}<article class="shot-card"><a href="{{ shot.original_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ shot.thumbnail_url }}" loading="lazy" alt="Desktop screenshot captured {{ shot.captured_at }}"></a><div class="shot-meta"><strong>{{ shot.captured_at }}</strong><span>{{ shot.width }} × {{ shot.height }}</span></div><form method="post" action="/screenshots/{{ shot.id }}/delete" class="shot-delete" data-confirm="Permanently delete this screenshot?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="danger" type="submit">Delete</button></form></article>{% endfor %}</div>
