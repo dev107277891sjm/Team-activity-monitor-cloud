@@ -11,7 +11,7 @@ if os.name == "nt":
     import win32event
     import win32service
     import win32serviceutil
-    import win32timezone
+    import win32timezone  # noqa: F401 - pywin32 service timezone initialization
     from activity_client.config import load_config
     from activity_client.db import init_db, get_state, set_state, add_event, wake_pending_uploads
 
