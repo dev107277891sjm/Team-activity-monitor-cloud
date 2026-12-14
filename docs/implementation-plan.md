@@ -1,93 +1,86 @@
-# Implementation Plan and Delivery Status
+# Implementation Plan — Windows Local Server
 
 ## 1. Approved baseline
 
 | Setting | Decision |
 |---|---|
-| Desktop OS | Windows 10/11 |
+| Server PC | Separate Windows 10 PC |
+| Client PC | Windows 10/11 |
 | Capture interval | 20 seconds |
-| Capture mode | All monitors together, one composite image per interval |
-| Cloud retention | 90 days |
-| Image storage | Private S3-compatible object storage |
-| Dashboard access | One private owner account |
+| Capture mode | All monitors, one composite image |
+| Live retention | 90 days |
+| Database | PostgreSQL 16 on server PC |
+| Image storage | Original and thumbnail as PostgreSQL BYTEA |
+| API | Python 3.12 + FastAPI |
+| Remote access | Tailscale Serve private HTTPS |
+| Dashboard | One private owner account |
+| Installer | Combined Server / Client / Both Windows package |
 
-## 2. Delivery status
+No VPS, S3 bucket, Docker Desktop, public database port, or router port forwarding is part of the primary setup.
 
-The initial MVP source has been added to the feature branch. Source creation is not the same as successful runtime validation; CI, Windows VM testing, S3 integration testing, and production deployment remain required.
+## 2. Current implementation branch
 
-| Phase | Status | Notes |
-|---|---|---|
-| 0. Architecture | Complete | Approved configuration and specifications committed. |
-| 1. Cloud foundation | Implemented, unverified | FastAPI, SQLAlchemy models, Alembic bootstrap, Docker Compose, Caddy, health endpoints. |
-| 2. Private owner/device identity | Implemented, unverified | One-owner bootstrap CLI, Argon2id password hashing, DB-backed sessions, login throttling, device pairing tokens and revocation. |
-| 3. Screenshot storage | Implemented, unverified | Presigned S3 upload, finalize checks for sizes and checksum metadata, authenticated image URLs, 90-day lifecycle/DB cleanup. |
-| 4. Dashboard | Initial implementation | Login, overview, timeline, gallery, UTC date filters, screenshot deletion, device enrollment, device presence and command history. UX refinements and full end-to-end validation remain. |
-| 5. Windows client | Initial implementation | Composite capture, local encrypted spool, SQLite queue, retry/backoff, tray, boot supervisor and logon tasks. Requires Windows 10/11 VM testing and installer hardening. |
-| 6. Remote management/update | Partial | Pause/resume/restart/stop/disable/enable/revoke commands are scaffolded. Signed update manifest, package verification and rollback are not implemented. |
-| 7. Production readiness | Not started | VPS deployment, S3 provider verification, backup/restore, security review, resource benchmarks and acceptance testing remain. |
+Branch: feat/windows-local-server-bytea
 
-## 3. Implemented cloud features
+The existing MVP was previously merged into main. This branch changes the deployment target and replaces S3 presigned image storage with authenticated API uploads into PostgreSQL BYTEA.
 
-- FastAPI application and health/readiness endpoints.
-- SQLAlchemy models for owner, web sessions, devices, pairing tokens, screenshots, events, commands, and audit history.
-- Alembic initial schema bootstrap.
-- One-owner bootstrap command; no public registration route.
-- Argon2id password hashing, DB-backed session tokens, CSRF validation on dashboard actions, and in-process login throttling for the single-worker deployment.
-- Device enrollment with single-use 10-minute pairing token and hashed device credentials.
-- Device heartbeat, event batch ingestion, command polling/acknowledgement.
-- S3 presigned upload/download URLs.
-- Finalize checks for original/thumbnail size and S3 SHA-256 metadata.
-- Private dashboard pages for overview, timeline, gallery, and devices; UTC date filtering, screenshot deletion, device presence and recent command history.
-- 90-day S3 lifecycle policy and daily database cleanup script.
+## 3. Work completed in this branch
 
-## 4. Implemented Windows client features
+- Updated SQLAlchemy Screenshot model with original image_data and thumbnail_data binary columns.
+- Added Alembic migration 0002_screenshot_bytea with a guarded upgrade path from the earlier S3 schema.
+- Replaced presigned S3 upload flow with authenticated prepare, original PUT, thumbnail PUT, and finalize endpoints.
+- Added exact content-length and SHA-256 validation for binary uploads.
+- Added authenticated binary image and thumbnail response endpoints.
+- Updated dashboard gallery links to same-origin authenticated image routes.
+- Updated gallery/timeline/list/delete/retention queries to avoid loading large BYTEA values when only metadata is required.
+- Updated desktop sync to upload directly to the server API instead of S3.
+- Removed S3 configuration from server settings and readiness checks.
+- Reduced default PostgreSQL connection pool for a single-owner local host.
+- Added Windows FastAPI service host, PostgreSQL setup script, Tailscale Serve helper, daily backup script, and safe server uninstaller.
+- Added a combined Windows role-selection installer for Server, Client, or Both.
+- Updated README and deployment documentation for the two-PC Windows deployment.
+- Added API tests for binary uploads, checksum rejection, paused-device upload recovery, and owner-only image retrieval.
 
-- MSS virtual-desktop capture for all monitors as one composite image.
-- Lossless WebP original with PNG fallback; locally generated WebP thumbnail with PNG fallback.
-- Monitor geometry metadata.
-- DPAPI machine-protected Fernet key and encrypted screenshot spool.
-- SQLite queue with retry scheduling and interrupted-upload recovery.
-- Capture and network synchronization in separate threads so slow uploads do not block the capture loop.
-- Oldest-first direct-to-S3 upload and server finalize.
-- Local pause/resume tray controls.
-- Windows service supervisor configured for automatic startup and agent recovery.
-- Per-user scheduled tasks to start the capture agent and tray after sign-in.
-- Boot and console sign-in/sign-out event recording.
-- Local administrator stop/uninstall path retained.
+## 4. Validation status
 
-## 5. Remaining work before a safe release
+The code has been committed to this feature branch, but the new branch has not yet passed its CI workflows or a real Windows installation test.
 
-1. Run CI and resolve all failures.
-2. Add and test a Windows 10/11 build pipeline or provide a reproducible local build.
-3. Validate PyInstaller service registration, scheduled-task identity, DPAPI behavior, tray startup, and lock/unlock detection on a clean Windows VM.
-4. Test mixed monitor resolutions, DPI scales, portrait monitors, negative coordinates, and virtual desktop gaps.
-5. Test 30-minute offline capture, interrupted uploads, duplicate finalize requests, application crash, reboot while offline, and local spool quota behavior.
-6. Test S3 presigned PUT and HEAD metadata behavior against the selected provider.
-7. Add dashboard date/time filters, screenshot deletion UI, and clearer online/offline state.
-8. Implement signed client releases with pinned public key, package signature verification, staged install, health check, and rollback. Keep Update Client disabled until this is complete.
-9. Add robust server-side login throttling if deployment changes from a single API worker.
-10. Deploy to a real VPS, configure HTTPS and private bucket lifecycle rules, test backups and restore, and measure CPU/RAM.
-11. Perform security review before installing on the primary workstation.
+| Area | Status |
+|---|---|
+| Existing main-branch baseline | Prior CI passed |
+| New BYTEA API and migration | Implemented; CI pending |
+| Client-to-API binary sync | Implemented; CI pending |
+| Windows server service | Added; Windows VM test pending |
+| PostgreSQL 16 unattended setup | Added; clean-machine test pending |
+| Tailscale Serve helper | Added; tailnet test pending |
+| Combined Windows installer | Added; packaging/build test pending |
+| 90-day cleanup | Updated for BYTEA rows; runtime test pending |
+| Database backup/restore | Script added; restore test pending |
+| Production deployment | Not yet performed |
 
-## 6. Storage planning
+## 5. Next validation steps
 
-One composite screenshot every 20 seconds produces 180 screenshots/hour.
+1. Run Linux CI and fix all test/lint failures.
+2. Extend the Windows GitHub Actions package to include server, client, and combined installer files.
+3. Build a complete Windows release artifact and verify its contents/checksums.
+4. Test server install on a clean Windows 10 22H2 VM with Python/PostgreSQL absent.
+5. Verify PostgreSQL service, FastAPI service, database migration, owner bootstrap, and automatic startup after reboot.
+6. Test server health endpoints and ensure PostgreSQL and API are not exposed beyond loopback.
+7. Test Tailscale Serve from a second device and verify private HTTPS access.
+8. Install the client on a separate Windows VM and enroll using the Tailscale HTTPS URL.
+9. Test 20-second composite capture, offline queue, network recovery, checksum validation, screenshot gallery, and timeline.
+10. Test 90-day cleanup against old screenshot BYTEA values.
+11. Create a database backup, restore it to a separate PostgreSQL instance, and verify original/thumbnail viewing.
+12. Measure server idle and upload CPU/RAM and monitor disk/WAL growth with representative multi-monitor screenshots.
 
-| Capture schedule | Screenshots over 90 days |
-|---|---:|
-| 8 hours/day | 129,600 |
-| 24 hours/day | 388,800 |
+## 6. Capacity and hardware planning
 
-At an illustrative 500 KB average original size, estimated original storage is 64.8 GB for 8 capture hours/day and 194.4 GB for continuous capture, before thumbnails and provider overhead. These are planning estimates only; measure representative images.
+At 20-second intervals, a client creates 180 screenshots/hour:
+- 8 capture hours/day for 90 days: 129,600 screenshots.
+- 24-hour capture for 90 days: 388,800 screenshots.
 
-## 7. Deployment prerequisites
+At an illustrative 500 KB average original image, original bytes alone are about 64.8 GB for 8 capture hours/day or 194.4 GB for 24-hour capture. Add thumbnails, PostgreSQL overhead, WAL, and backup space. Measure actual captures before deciding disk size. A separate backup drive is strongly recommended.
 
-- Ubuntu LTS VPS with Docker Engine and Compose plugin.
-- DNS name and inbound TCP 80/443 for Caddy TLS.
-- Private S3-compatible bucket accessible from both server and desktop client.
-- Unique database password and application secret.
-- Owner password of at least 14 characters.
-- Bucket lifecycle policy applied to originals/ and thumbnails/.
-- Daily PostgreSQL backup and tested restore procedure.
+## 7. Production release gate
 
-No production credentials, cloud resources, installer binaries, or production deployment are included in this source branch.
+Do not install this build on the primary server/client PCs until CI, clean Windows installation, Tailscale remote access, offline recovery, retention, and backup/restore tests have passed. Signed self-update remains disabled.
