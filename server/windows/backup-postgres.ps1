@@ -23,7 +23,11 @@ try {
 } finally {
     Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
 }
+$retentionDays = 3
+if ($settings.ContainsKey("BACKUP_RETENTION_DAYS")) {
+    $retentionDays = [Math]::Max(1, [int]$settings["BACKUP_RETENTION_DAYS"])
+}
 Get-ChildItem $BackupDirectory -Filter "team-activity-*.dump" |
-    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } |
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$retentionDays) } |
     Remove-Item -Force
 Write-Host "Database backup completed: $target"
