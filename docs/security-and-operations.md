@@ -59,7 +59,7 @@
 
 ## 6. Windows services and administrator control
 
-- Server service uses normal Windows Service Control Manager automatic startup and recovery.
+- Server service uses normal Windows Service Control Manager automatic startup and recovery, depends on the PostgreSQL service, and uses machine-wide Python so LocalSystem can launch it.
 - Client supervisor uses normal Windows service startup/recovery and starts the interactive capture agent after user sign-in.
 - The client must not conceal itself, block Task Manager, tamper with security tools, or prevent an authorized local administrator from stopping or uninstalling it.
 - Uninstall scripts preserve local queued screenshots and server database data by default.
@@ -76,7 +76,8 @@
 
 ## 8. Backups and recovery
 
-- Create daily PostgreSQL custom-format backups using pg_dump.
+- Create daily PostgreSQL custom-format backups using pg_dump; validate the temporary archive with pg_restore before publishing it.
+- Configure retention and backup tasks with StartWhenAvailable so a server PC that was powered off at the scheduled time catches up after boot.
 - Retain a short rolling backup window (3 days by default) because each backup includes screenshot BYTEA payloads and may be large.
 - Store backups on a separate physical drive or external destination. A backup on the same system disk is not protection against disk failure.
 - Encrypt backup media and restrict its access.
