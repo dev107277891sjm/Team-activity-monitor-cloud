@@ -1,59 +1,40 @@
-# Deployment
+# Local Windows Server Deployment (Primary)
 
-## Prerequisites
+The project no longer requires a VPS or S3-compatible storage. The intended deployment is a separate, always-on Windows 10 PC running the Python API and PostgreSQL 16 locally.
 
-- Ubuntu LTS VPS with Docker Engine and Docker Compose plugin.
-- A DNS name pointed at the VPS; TCP ports 80 and 443 reachable for Caddy certificate issuance.
-- A private S3-compatible bucket and access key restricted to the bucket/prefixes used by this application.
-- S3 endpoint reachable from both the VPS and the Windows PC for presigned uploads. The provider must support SigV4 presigned PUT, Content-MD5 upload validation, user metadata returned by HEAD, presigned GET, and object deletion.
+## Install
 
-## Configure
+1. Download and extract the complete Windows release artifact.
+2. On the dedicated server PC, double-click windows-installer\Install-TeamActivityMonitor.cmd.
+3. Approve the Administrator prompt and choose Install server.
+4. The installer provisions Python 3.12, PostgreSQL 16, the application database, owner account, Windows service, daily retention task, and daily backup task.
+5. On the server PC, open http://127.0.0.1:8765/login to verify local access.
 
-1. Copy this repository to /opt/team-activity-monitor-cloud.
-2. Change to the deployment directory.
-3. Copy .env.example to .env.
-4. Set DOMAIN, a unique POSTGRES_PASSWORD, APP_SECRET_KEY (at least 32 random bytes), and the S3 endpoint/bucket/credentials.
-5. Confirm the S3 bucket has public access disabled.
-6. Apply s3-lifecycle.json to expire originals/ and thumbnails/ after 90 days. Enable the storage provider's default server-side encryption for the bucket.
-7. Start the stack:
+## Private remote access
 
-   docker compose up -d --build
+1. Install Tailscale on the server PC and sign it into your tailnet.
+2. Install Tailscale on each client/viewing device and sign those devices into the same tailnet.
+3. Run server\windows\configure-tailscale.ps1 as Administrator on the server PC.
+4. Run tailscale serve status and copy the private HTTPS URL.
+5. Use that HTTPS URL when enrolling the desktop client and when opening the dashboard remotely.
 
-8. Create the owner account:
+Tailscale Serve keeps the dashboard within your tailnet and provides HTTPS. No router port forwarding or public DNS is needed. Do not enable Tailscale Funnel. PostgreSQL remains bound to the local machine and is never exposed to the network.
 
-   docker compose exec api python scripts/bootstrap_owner.py --email you@example.com\n\nThe command prompts for the password interactively.
+## Server PC operating requirements
 
-9. Visit https://YOUR_DOMAIN/login and sign in.
-10. Open Devices and create a one-time pairing token for the Windows client.
+- Keep the PC powered on and prevent sleep while plugged in.
+- Use a stable network connection and preferably wired Ethernet.
+- Reserve a stable LAN address in the router if needed for local administration; the tailnet hostname is used for remote access.
+- Keep Windows 10 22H2 updated and enrolled in eligible Extended Security Updates, or upgrade to Windows 11.
+- Monitor free disk space. The database stores original screenshots and thumbnails as PostgreSQL BYTEA values.
+- Configure a second physical disk or external target for database backups. The installer uses D: if available; otherwise backups are on the system disk and do not protect against disk failure.
 
-## Retention timer
+## Retention and backups
 
-S3 lifecycle rules expire original and thumbnail objects. A daily host timer deletes corresponding screenshot metadata, timeline events, and operational audit records from PostgreSQL.
+A Windows Scheduled Task runs server/scripts/run_retention.py daily and deletes screenshots, timeline events, commands, and operational audit records older than 90 days.
 
-Install the timer (adjust the WorkingDirectory in the service file if the repository path differs):
+A second scheduled task runs server/windows/backup-postgres.ps1 daily and retains a short rolling set of compressed PostgreSQL backups. Backups contain screenshot bytes and may be large. The backup retention window is separate from the 90-day live-data retention policy.
 
-   sudo cp team-activity-retention.service /etc/systemd/system/
-   sudo cp team-activity-retention.timer /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now team-activity-retention.timer
+## Uninstall
 
-Check status:
-
-   systemctl list-timers team-activity-retention.timer
-   journalctl -u team-activity-retention.service
-
-Run a one-time cleanup:
-
-   docker compose run --rm --no-deps api python scripts/run_retention.py
-
-## Backups
-
-Back up PostgreSQL daily and test restore:
-
-   docker compose exec -T postgres pg_dump -U activity activity > activity-$(date +%F).sql
-
-Store backups securely. The included backup timer retains dumps for 30 days; a dump can contain metadata that has since aged out of the live database, so this backup window is separate from the 90-day live-data retention policy. Object storage screenshots are not included in PostgreSQL dumps.
-
-## Important
-
-This repository contains implementation scaffolding and requires environment-specific setup and testing. Do not expose the dashboard before setting a strong owner password, HTTPS, private object storage, and firewall rules.
+Run server\windows\uninstall-server.ps1 as Administrator. It removes the API service and scheduled tasks but deliberately preserves PostgreSQL, the activity database, environment file, and backups. Back up and verify the data before separately uninstalling PostgreSQL.
