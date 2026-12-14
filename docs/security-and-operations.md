@@ -28,6 +28,7 @@
 - PostgreSQL is installed locally and is not reachable from other machines.
 - The application uses a dedicated database role, not the postgres superuser.
 - The connection string and application secret are stored in an ACL-restricted ProgramData environment file.
+- PostgreSQL BYTEA is binary storage, not encryption. Enable BitLocker on the server data volume and any backup volume; restrict physical access to the server PC.
 - Original screenshot bytes and thumbnails are stored as PostgreSQL BYTEA values.
 - Device upload requests require a device bearer credential.
 - Validate screenshot UUID, content type, declared size, exact body length, and SHA-256 before storing bytes.
@@ -76,7 +77,7 @@
 ## 8. Backups and recovery
 
 - Create daily PostgreSQL custom-format backups using pg_dump.
-- Retain a short rolling backup window by default because each backup includes screenshot BYTEA payloads and may be large.
+- Retain a short rolling backup window (3 days by default) because each backup includes screenshot BYTEA payloads and may be large.
 - Store backups on a separate physical drive or external destination. A backup on the same system disk is not protection against disk failure.
 - Encrypt backup media and restrict its access.
 - Test pg_restore onto a separate test instance before relying on backups.
